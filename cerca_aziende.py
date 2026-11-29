@@ -112,6 +112,25 @@ province = [
     "Marche", "Friuli", "Puglia", "Campania", "Sicilia", "Abruzzo", "Umbria"
 ]
 
+# Agenzie per il lavoro, headhunter e intermediari da scartare nel Filone 2 (Annunci Freschi)
+AGENZIE_E_INTERMEDIARI = (
+    'adecco', 'randstad', 'manpower', 'gi group', 'gigroup', 'synergie', 'umana',
+    'openjobmetis', 'maw ', 'men at work', 'orienta', 'quojobis', 'lavoropiù',
+    'lavoropiu', 'generazione vincente', 'ali spa', 'ali agenzia', 'etjca',
+    'archimede', 'relizont', 'injob', 'during', 'samsic', 'page personnel',
+    'michael page', 'hays', 'springs', 'grafton', 'badenoch', 'kelly services',
+    'e-work', 'ework', 'tempor', 'artigiancassa', 'cercoagente', 'agentscout',
+    'job agente', 'jobagente', 'venditori.it', 'agent321', 'azienda leader',
+    'primaria azienda', 'importante azienda', 'nota azienda', 'confidenziale',
+    'riservato', 'ricerca e selezione', 'agenzia per il lavoro', 'apl ',
+    'head hunter', 'headhunting', 'hr consulting', 'temporary', 'interinale',
+    'verisure', 'vorwerk', 'folletto', 'bimby', 'just italia', 'herbalife',
+    'tecnocasa', 'tempocasa', 'gabetti', 'remax', 're/max', 'engel & volkers',
+    'affida', 'credipass', 'weunit', 'euroansa', 'generali', 'allianz', 'unipol',
+    'alleanza assicurazioni', 'enel', 'plenitude', 'edison', 'illumia', 'iren',
+    'a2a', 'sorgenia', 'tim ', 'vodafone', 'fastweb', 'windtre', 'iliad'
+)
+
 # Controllato SOLO sul dominio (netloc), mai sul percorso interno dell'URL
 domini_da_escludere = (
     'indeed.', 'infojobs.', 'linkedin.', 'subito.', 'cercoagente.', 'venditori.it',
@@ -130,7 +149,7 @@ domini_da_escludere = (
     'fashionjob.it', 'risorse.it', 'lifein.', 'instagram.', 'facebook.', 'tiktok.',
     'bancaclv.', 'agenti.com', 'lavoropiu.', 'jobbydoo.', 'areajob.', 'clickajobs.',
     'jobsavior.', 'tuoagente.', 'ilcommerciale.', 'ucv.online', 'guru.jobs',
-    'enasarco.it', 'fnaarc.', 'usarci.', 'unimpiego.', 'fiscozen.', 'assolombarda.',
+    'enasarco.it', 'fnaarc.', 'usarci', 'unimpiego.', 'fiscozen.', 'assolombarda.',
     'regione.', 'provincia.', 'comune.', 'agentitreviso.', 'inmatch.', 'allibo.',
     'cgil.', 'cisl.', 'uil.', 'confcommercio.', 'confartigianato.', 'confindustria.',
     'cna.it', 'jobiri.', 'livecareer.', 'onlinecv.', 'modelli-di-curriculum.',
@@ -166,10 +185,11 @@ domini_da_escludere = (
     'clinicaveterinaria', 'veterinari', 'farmacia', 'parafarmacia',
     'gdonews.it', 'infowine.com', 'mecspe.com', 'wewelfare.it', 'repubblica.it',
     'ilsole24ore.com', 'milano.zone', 'today.it', 'fanpage.it', 'ansa.it',
-    'adnkronos.com', 'art-er.it', 'clust-er.it', 'pharmapoint.it', 'benetton.com'
+    'adnkronos.com', 'art-er.it', 'clust-er.it', 'pharmapoint.it', 'benetton.com',
+    'trustpilot.', 'greenhouse.io', 'workday.', 'lever.co', 'smartrecruiters.',
+    'personio.', 'bamboohr.', 'recruitee.', 'factorialhr.', 'zohorecruit.'
 )
 
-# Controllato SOLO sul path dell'URL (sblocca /azienda/, /company/, /corporate/, careers.)
 path_da_escludere = (
     '/sitemap', '/category/', '/tag/', '/author/', '/economia/', '/cronaca/',
     '/politica/', '/elezioni/', '/incontri', '/cookie-policy', '/privacy-policy',
@@ -197,10 +217,23 @@ def estrai_dominio(testo_url):
     netloc = netloc.split(':')[0]
     return re.sub(r'^(www\d*\.|it\.|careers\.|jobs\.|lavoro\.)', '', netloc)
 
+def dominio_valido_mandante(link):
+    if not link or link.lower().endswith(('.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.zip')):
+        return False
+    parsed = urlparse(link.lower())
+    netloc_raw = parsed.netloc.split(':')[0]
+    path_url = parsed.path or '/'
+    if not netloc_raw or netloc_raw.endswith(TLD_ESTERI_DA_BLOCCARE):
+        return False
+    if any(dom_v in netloc_raw for dom_v in domini_da_escludere):
+        return False
+    if any(path_v in path_url for path_v in path_da_escludere):
+        return False
+    return True
+
 def ha_segnali_reali_ricerca_agenti(titolo, snippet, link):
     testo_completo = f"{titolo} {snippet} {link}".lower()
 
-    # Esclusioni con confini di parola (\b) per non bloccare mai parole valide come 'selezioniamo'
     pattern_esclusioni = (
         r'\b(agenti\s+ai|agente\s+ai|agenti\s+ia|agenti\s+digitali|agentic|'
         r'intelligenza\s+artificiale|agenti\s+patogeni|agenti\s+chimici|'
@@ -241,9 +274,162 @@ def ha_segnali_reali_ricerca_agenti(titolo, snippet, link):
 
     return True
 
+def estrai_nomi_aziende_da_portali(headers, max_aziende=45):
+    """
+    FILONE 2 (NUOVA FONTE D'INNESCO):
+    Intercetta annunci FRESCHI (ultimo mese) su LinkedIn Jobs, InfoJobs, Indeed e ATS aziendali
+    per 'Agente di Commercio / Enasarco', estrae il nome dell'azienda mandante (scartando agenzie
+    interinali e settori esclusi) per risalire al sito ufficiale.
+    """
+    url_search = "https://google.serper.dev/search"
+    aree_campione = random.sample(province, k=min(14, len(province)))
+    settori_campione = random.sample(settori, k=min(10, len(settori)))
+
+    queries_portali = []
+    for area in aree_campione[:7]:
+        queries_portali.append(
+            f'site:it.linkedin.com/jobs/view ("agente di commercio" OR "enasarco" OR "plurimandatario") "{area}"'
+        )
+    for area in aree_campione[7:]:
+        queries_portali.append(
+            f'(site:infojobs.it OR site:it.indeed.com/viewjob) ("agente di commercio" OR "enasarco" OR "plurimandatario") "{area}"'
+        )
+    for sett in settori_campione[:6]:
+        queries_portali.append(
+            f'(site:inrecruiting.intervieweb.it OR site:altamiraweb.it OR site:teamtailor.com) ("agente di commercio" OR "enasarco" OR "plurimandatari") {sett}'
+        )
+
+    aziende_trovate = {}
+
+    for q_p in queries_portali:
+        if len(aziende_trovate) >= max_aziende:
+            break
+        payload = {"q": q_p, "gl": "it", "hl": "it", "num": 15, "tbs": "qdr:m"}
+        try:
+            res = requests.post(url_search, headers=headers, data=json.dumps(payload), timeout=12)
+            if res.status_code == 400 and "Not enough credits" in res.text:
+                break
+            if res.status_code != 200:
+                continue
+            for item in res.json().get('organic', []):
+                titolo = (item.get('title') or '').strip()
+                snippet = (item.get('snippet') or '').strip()
+                link = (item.get('link') or '').lower()
+                testo_chk = f"{titolo} {snippet}".lower()
+
+                if any(ag in testo_chk for ag in AGENZIE_E_INTERMEDIARI):
+                    continue
+                if any(b in testo_chk for b in ('immobiliare', 'assicurativ', 'mediazione creditizia', 'luce e gas', 'energia', 'fotovoltaico residenziale')):
+                    continue
+
+                nome_az = None
+                m_li1 = re.match(r'^([A-Z0-9À-Ÿ][A-Za-z0-9À-ÿ\s\.\&\'\-]{2,45}?)\s+(?:sta cercando|assume|assunzioni\b)', titolo)
+                if m_li1:
+                    nome_az = m_li1.group(1).strip()
+
+                if not nome_az and 'linkedin.com/jobs' in link:
+                    t_clean = re.sub(r'\s*[\|\-]\s*LinkedIn.*$', '', titolo, flags=re.I)
+                    parti_t = [p.strip() for p in re.split(r'\s+-\s+|\s+\|\s+', t_clean) if p.strip()]
+                    if len(parti_t) >= 2:
+                        cand_az = parti_t[1]
+                        if len(cand_az) >= 3 and not re.search(r'(?i)\b(agente|agenti|venditore|commerciale|milano|roma|torino|bologna|italia)\b', cand_az):
+                            nome_az = cand_az
+
+                if not nome_az and ('infojobs.it' in link or 'indeed.com' in link):
+                    m_presso = re.search(r'(?:presso|azienda[:\s]+)\s*([A-Z][A-Za-z0-9À-ÿ\s\.\&\'\-]{2,40}?)(?:[\.\,\-\|]|$)', f"{titolo} | {snippet}")
+                    if m_presso:
+                        nome_az = m_presso.group(1).strip()
+                    else:
+                        t_ij = re.sub(r'\s*[\|\-]\s*(?:InfoJobs|Indeed).*$', '', titolo, flags=re.I)
+                        parti_ij = [p.strip() for p in re.split(r'\s+-\s+|\s+\|\s+', t_ij) if p.strip()]
+                        if len(parti_ij) >= 2:
+                            cand_ij = parti_ij[-1]
+                            if len(cand_ij) >= 3 and not re.search(r'(?i)\b(agente|agenti|venditore|commerciale|lombardia|veneto|piemonte|italia)\b', cand_ij):
+                                nome_az = cand_ij
+
+                if not nome_az and any(ats in link for ats in ('altamiraweb.it', 'intervieweb.it', 'teamtailor.com')):
+                    netloc_ats = urlparse(link).netloc
+                    sub_ats = netloc_ats.split('.')[0]
+                    if sub_ats not in ('www', 'inrecruiting', 'jobs', 'career', 'careers', 'app') and len(sub_ats) >= 4:
+                        nome_az = sub_ats.replace('-', ' ').upper()
+
+                if nome_az:
+                    nome_norm = re.sub(r'\s+', ' ', nome_az).strip(" -|.,:")
+                    nome_low = nome_norm.lower()
+                    if (
+                        3 <= len(nome_norm) <= 45
+                        and not any(ag in nome_low for ag in AGENZIE_E_INTERMEDIARI)
+                        and not re.search(r'(?i)^(agente|agenti|ricerca|cercasi|venditore|commerciale|sales|area manager|lavoro)\b', nome_norm)
+                    ):
+                        if nome_low not in aziende_trovate:
+                            aziende_trovate[nome_low] = {
+                                "nome": nome_norm,
+                                "ruolo_annuncio": titolo[:90]
+                            }
+            time.sleep(0.6)
+        except Exception as e_p:
+            print(f"Errore scansione portale: {e_p}")
+
+    return list(aziende_trovate.values())
+
+def risolvi_sito_ufficiale_mandante(info_azienda, headers, domini_inseriti):
+    url_search = "https://google.serper.dev/search"
+    nome_az = info_azienda["nome"]
+    q_sito = (
+        f'"{nome_az}" ("lavora con noi" OR "contatti" OR "chi siamo" OR "sede" OR "p.iva") '
+        f'-linkedin -indeed -infojobs -ufficiocamerale -fatturatoitalia -informazione-aziende -kompass'
+    )
+    try:
+        res = requests.post(
+            url_search, headers=headers,
+            data=json.dumps({"q": q_sito, "gl": "it", "hl": "it", "num": 8}),
+            timeout=10
+        )
+        if res.status_code != 200:
+            return None
+        candidato_home = None
+        for item in res.json().get('organic', []):
+            lnk = (item.get('link') or '').strip()
+            if not dominio_valido_mandante(lnk):
+                continue
+            dom = estrai_dominio(lnk)
+            if not dom or dom in domini_inseriti:
+                continue
+            parole_nome = [
+                w for w in re.split(r'\W+', nome_az.lower())
+                if len(w) >= 4 and w not in ('srl', 'spa', 'group', 'italia', 'snc', 'srls')
+            ]
+            testo_item = f"{dom} {item.get('title', '')} {item.get('snippet', '')}".lower()
+            if parole_nome and not any(w in testo_item for w in parole_nome):
+                continue
+
+            etichetta = f"[Annuncio Attivo] {nome_az} - {info_azienda['ruolo_annuncio']}"[:100]
+            if any(k in lnk.lower() for k in ('lavora', 'agent', 'collabora', 'carrier', 'career', 'job', 'posizion')):
+                return [etichetta, lnk, dom]
+            if not candidato_home:
+                parsed = urlparse(lnk)
+                home_clean = f"{parsed.scheme}://{parsed.netloc}/"
+                candidato_home = [etichetta, home_clean, dom]
+        return candidato_home
+    except Exception:
+        return None
+
 def main():
     TARGET_NUOVI_ANNUNCI = 120
-    MAX_QUERIES = 125
+    MAX_QUERIES_STATICHE = 90
+
+    headers_serper = {
+        'X-API-KEY': serper_api_key,
+        'Content-Type': 'application/json'
+    }
+
+    try:
+        righe_usate_f1 = len(worksheet.col_values(2))
+        if worksheet.row_count - righe_usate_f1 < 250:
+            worksheet.add_rows(1000)
+            print("Griglia Foglio1 espansa automaticamente di +1000 righe.")
+    except Exception:
+        pass
 
     colonna_b_master = worksheet.col_values(2)
     colonna_b_prospect = worksheet_prospect.col_values(2)
@@ -258,15 +444,41 @@ def main():
     print(f"Domini storici già in archivio (anti-duplicato): {len(domini_inseriti)}")
 
     dati_da_inserire = []
-    combinazioni_usate = set()
 
+    # FILONE 2: Annunci Freschi dai Portali -> Sito Mandante
+    print("--- Avvio Filone 2: Intercettazione Aziende con Annunci Freschi (Ultimo Mese) ---")
+    aziende_da_portali = estrai_nomi_aziende_da_portali(headers_serper, max_aziende=40)
+    print(f"Individuate {len(aziende_da_portali)} aziende inserzioniste fresche. Risalgo ai siti ufficiali...")
+
+    trovati_filone2 = 0
+    for info_az in aziende_da_portali:
+        ris_sito = risolvi_sito_ufficiale_mandante(info_az, headers_serper, domini_inseriti)
+        if ris_sito:
+            titolo_f2, url_f2, dom_f2 = ris_sito
+            dati_da_inserire.append([titolo_f2, url_f2])
+            domini_inseriti.add(dom_f2)
+            trovati_filone2 += 1
+            print(f"   + [Filone Annunci Attivi] {info_az['nome']} -> {url_f2}")
+        time.sleep(0.5)
+        if len(dati_da_inserire) >= 45:
+            break
+
+    print(f"Filone 2 completato: {trovati_filone2} nuovi siti ufficiali di mandanti attive.")
+
+    # FILONE 1: Ricerca Diretta Pagine Statiche Siti Aziendali
+    print("--- Avvio Filone 1: Ricerca Diretta Pagine Statiche Siti Aziendali ---")
+    combinazioni_usate = set()
     esclusioni_q = '-immobiliare -assicurazioni -luce -gas -subito -indeed -linkedin -"agenti ai"'
 
-    for idx_q in range(1, MAX_QUERIES + 1):
+    for idx_q in range(1, MAX_QUERIES_STATICHE + 1):
+        if len(dati_da_inserire) >= TARGET_NUOVI_ANNUNCI:
+            break
+
         azione = random.choice(azioni)
         settore = random.choice(settori)
         provincia = random.choice(province)
-        pagina = random.choice([1, 1, 1, 2])
+        pagina = random.choice([1, 1, 2, 3])
+        usa_filtro_data = (random.random() < 0.25)
 
         modalita = random.choice([1, 2, 3, 4, 5])
         if modalita == 1:
@@ -280,13 +492,13 @@ def main():
         else:
             query_base = f'site:.it {azione} {settore}'
 
-        chiave_combo = f"{query_base}_{pagina}"
+        chiave_combo = f"{query_base}_{pagina}_{usa_filtro_data}"
         if chiave_combo in combinazioni_usate:
             continue
         combinazioni_usate.add(chiave_combo)
 
         query = f'{query_base} {esclusioni_q}'
-        print(f"[{idx_q}/{MAX_QUERIES}] Query (Pag. {pagina}): {query}")
+        print(f"[{idx_q}/{MAX_QUERIES_STATICHE}] Query (Pag. {pagina}): {query}")
 
         url = "https://google.serper.dev/search"
         payload_dict = {
@@ -297,23 +509,21 @@ def main():
         }
         if pagina > 1:
             payload_dict["page"] = pagina
-
-        headers = {
-            'X-API-KEY': serper_api_key,
-            'Content-Type': 'application/json'
-        }
+        if usa_filtro_data:
+            payload_dict["tbs"] = "qdr:y"
 
         try:
-            response = requests.post(url, headers=headers, data=json.dumps(payload_dict), timeout=15)
+            response = requests.post(url, headers=headers_serper, data=json.dumps(payload_dict), timeout=15)
 
             if response.status_code == 400 and "Not enough credits" in response.text:
                 print("Crediti Serper esauriti. Interrompo la ricerca.")
                 break
 
-            if response.status_code == 400 and ("page" in payload_dict or "num" in payload_dict):
+            if response.status_code == 400 and any(k in payload_dict for k in ("page", "num", "tbs")):
                 payload_dict.pop("num", None)
                 payload_dict.pop("page", None)
-                response = requests.post(url, headers=headers, data=json.dumps(payload_dict), timeout=15)
+                payload_dict.pop("tbs", None)
+                response = requests.post(url, headers=headers_serper, data=json.dumps(payload_dict), timeout=15)
 
             response.raise_for_status()
             data = response.json()
@@ -329,24 +539,11 @@ def main():
                 link_originale = (item.get('link') or '').strip()
                 link = link_originale.lower()
 
-                if not link or link.endswith(('.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.zip')):
-                    continue
-
-                parsed_url = urlparse(link)
-                netloc_raw = parsed_url.netloc.split(':')[0]
-                path_url = parsed_url.path or '/'
-
-                if netloc_raw.endswith(TLD_ESTERI_DA_BLOCCARE):
+                if not dominio_valido_mandante(link):
                     continue
 
                 dominio_estratto = estrai_dominio(link)
                 if not dominio_estratto or dominio_estratto in domini_inseriti:
-                    continue
-
-                if any(dom_vietato in netloc_raw for dom_vietato in domini_da_escludere):
-                    continue
-
-                if any(path_vietato in path_url for path_vietato in path_da_escludere):
                     continue
 
                 if not ha_segnali_reali_ricerca_agenti(titolo, snippet, link):
@@ -363,15 +560,12 @@ def main():
         except Exception as e:
             print(f"Errore ricerca: {e}")
 
-        if len(dati_da_inserire) >= TARGET_NUOVI_ANNUNCI:
-            break
-
         time.sleep(0.8)
 
     if dati_da_inserire:
         try:
             worksheet.append_rows(dati_da_inserire, value_input_option='USER_ENTERED')
-            print(f"Aggiunti con successo {len(dati_da_inserire)} nuovi annunci REALI di ricerca agenti!")
+            print(f"Aggiunti con successo {len(dati_da_inserire)} nuovi siti (di cui {trovati_filone2} da Annunci Freschi Portali)!")
         except Exception as e_sheet:
             print(f"Errore durante il salvataggio su Google Sheet: {e_sheet}")
     else:
