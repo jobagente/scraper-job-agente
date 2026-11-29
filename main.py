@@ -469,19 +469,55 @@ def email_valida(e):
     )
     return not any(fp in e_low for fp in falsi_positivi)
 
-def cerca_id_hubspot_contact(dominio, nome_azienda):
+def cerca_id_hubspot_contact(
+    dominio, nome_azienda, email_generica=None, email_dm=None, telefono=None
+):
+    """
+    Controllo anti-duplicato a 5 livelli su HubSpot (Dominio con wildcard, Ragione Sociale,
+    Email Referente, Email Aziendale e Ultime 8 cifre del Telefono).
+    """
     if not hubspot_token:
         return None
     url = "https://api.hubapi.com/crm/v3/objects/contacts/search"
     headers = {'Authorization': f'Bearer {hubspot_token}', 'Content-Type': 'application/json'}
-    payload = {
-        "filterGroups": [
-            {"filters": [{"propertyName": "website", "operator": "CONTAINS_TOKEN", "value": dominio}]},
-            {"filters": [{"propertyName": "company", "operator": "CONTAINS_TOKEN", "value": pulisci_nome_azienda(nome_azienda)}]}
-        ]
-    }
+
+    filter_groups = []
+    if dominio and len(dominio) >= 4:
+        filter_groups.append({
+            "filters": [{"propertyName": "website", "operator": "CONTAINS_TOKEN", "value": f"*{dominio}*"}]
+        })
+
+    az_clean = pulisci_nome_azienda(nome_azienda)
+    if az_clean and len(az_clean) >= 4 and az_clean not in ("SCONOSCIUTO", "N/D"):
+        filter_groups.append({
+            "filters": [{"propertyName": "company", "operator": "CONTAINS_TOKEN", "value": az_clean}]
+        })
+
+    email_aggiunte = set()
+    for em_cand in (email_dm, email_generica):
+        em_c = pulisci_formato_email(em_cand)
+        if email_valida(em_c) and em_c not in email_aggiunte and len(filter_groups) < 5:
+            email_aggiunte.add(em_c)
+            filter_groups.append({
+                "filters": [{"propertyName": "email", "operator": "EQ", "value": em_c}]
+            })
+
+    if telefono and telefono != "--" and len(filter_groups) < 5:
+        ultime_cifre = re.sub(r'\D', '', str(telefono))[-8:]
+        if len(ultime_cifre) >= 8:
+            filter_groups.append({
+                "filters": [{"propertyName": "phone", "operator": "CONTAINS_TOKEN", "value": f"*{ultime_cifre}"}]
+            })
+
+    if not filter_groups:
+        return None
+
     try:
-        res = requests.post(url, headers=headers, json=payload, timeout=10)
+        res = requests.post(
+            url, headers=headers,
+            json={"filterGroups": filter_groups[:5], "limit": 5},
+            timeout=10
+        )
         if res.status_code == 200:
             results = res.json().get('results', [])
             if results:
@@ -875,7 +911,10 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
         tel_corretto = normalizza_telefono_outbound(telefono_att) if not era_piva else "--"
 
         if email_errata_precedente:
-            contact_id_em = cerca_id_hubspot_contact(dominio_az, nome_az)
+            contact_id_em = cerca_id_hubspot_contact(
+                dominio_az, nome_az, email_generica=email_az,
+                email_dm=email_errata_precedente, telefono=tel_corretto
+            )
             if contact_id_em:
                 arricchisci_contatto_hubspot_esistente(
                     contact_id_em, url_sito=url_az, email_generica=email_az,
@@ -925,7 +964,11 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
                     worksheet_assistente.update(values=[["--"]], range_name=f"J{num_riga_sheet}")
 
             if nome_dm != "SCONOSCIUTO" or tel_trovato or aveva_prefisso_nome:
-                contact_id = cerca_id_hubspot_contact(dominio_az, nome_az)
+                contact_id = cerca_id_hubspot_contact(
+                    dominio_az, nome_az, email_generica=email_az,
+                    email_dm=(email_dm if email_valida(email_dm) else email_ref_pulita),
+                    telefono=(tel_trovato or tel_corretto)
+                )
                 if contact_id:
                     stato_agg = arricchisci_contatto_hubspot_esistente(
                         contact_id, url_sito=url_az, email_generica=email_az,
@@ -956,10 +999,10 @@ def main():
     try:
         if worksheet_assistente.row_count - len(dati_prospect) < 250:
             worksheet_assistente.add_rows(1000)
-            print(f"Griglia 'Nuovi Prospect' espansa automaticamente (+1000 righe)!")
+            print("Griglia 'Nuovi Prospect' espansa automaticamente (+1000 righe)!")
         if worksheet_master.row_count - len(dati) < 250:
             worksheet_master.add_rows(1000)
-            print(f"Griglia 'Foglio1' espansa automaticamente (+1000 righe)!")
+            print("Griglia 'Foglio1' espansa automaticamente (+1000 righe)!")
     except Exception as e_grid:
         print(f"Avviso controllo griglia: {e_grid}")
 
@@ -989,7 +1032,6 @@ def main():
         esito_attuale = riga[3].strip().upper() if len(riga) > 3 else ""
 
         dominio = estrai_dominio(url_sito) if url_sito else ""
-        # Recupera automaticamente eventuali righe recenti marcate AGENTE ma bloccate dal limite 1.000 righe (es. finestreoltre.it)
         orfan_agente = (
             esito_attuale == "AGENTE"
             and i >= max(1, len(dati) - 25)
@@ -1142,7 +1184,12 @@ Testo: {testo}"""
                         if reg_g != "--":
                             regione_finale = reg_g
 
-                    contact_id_esistente = cerca_id_hubspot_contact(dominio, nome_reale)
+                    contact_id_esistente = cerca_id_hubspot_contact(
+                        dominio, nome_reale,
+                        email_generica=email,
+                        email_dm=email_dm,
+                        telefono=telefono_finale
+                    )
                     if contact_id_esistente:
                         stato_crm = arricchisci_contatto_hubspot_esistente(
                             contact_id_esistente, url_sito=url_sito, email_generica=email,
