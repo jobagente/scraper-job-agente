@@ -84,8 +84,8 @@ AGGREGATORI_DA_BLOCCARE = (
     'manstar', 'kompass', 'europages', 'informazione-aziende', 'ufficiocamerale',
     'fatturatoitalia', 'signalhire', 'rocketreach', 'zoominfo', 'dnb.com',
     'crunchbase', 'atoka.io', 'empresite', 'gowork.it', 'casagenti.it',
-    'xing.com', 'academia.edu', '.edu.it', '.gov.it', '.unibo.it', 'aulab.it',
-    'radiogold.it', 'foodcareer.it', 'lavoraconnoi.com',
+    'xing.com', 'academia.edu', '.edu.it', '.gov.it', '.unibo.it', 'unipd.it',
+    'unisg.it', 'aulab.it', 'radiogold.it', 'foodcareer.it', 'lavoraconnoi.com',
     'gazzettadellavoro.com', 'globelife.com', '360forma.com', 'jimdoweb.com',
     'webnode.it', 'webnode.page', 'wixsite.com', 'altervista.org',
     'tutto626.it', 'claude.com', 'job4italy.com', 'trendsrl.net',
@@ -95,7 +95,8 @@ AGGREGATORI_DA_BLOCCARE = (
     'infobel.com', 'openedition.org', 'legambiente.it', 'ny.gov', 'unito.it',
     'agent321.', 'freshplaza.it', 'ricercaimprese.com', 'partitaiva24.it',
     'italiaatavola.net', 'informazionesenzafiltro.it', 'eventipress.com',
-    'usarci', 'fnaarc', 'trustpilot.', 'greenhouse.io'
+    'usarci', 'fnaarc', 'trustpilot.', 'greenhouse.io', 'amazon.', 'ebay.',
+    'lavoroannunci.', 'brindisireport.', 'today.it', 'cdcraee.it'
 )
 
 PATH_AGGREGATORI_DA_BLOCCARE = (
@@ -194,7 +195,7 @@ def is_partita_iva_italiana(cifre):
     return ((10 - ((s_disp + s_pari) % 10)) % 10) == int(cifre[10])
 
 def normalizza_telefono_outbound(raw_tel):
-    if not raw_tel or raw_tel == "--":
+    if not raw_tel or raw_tel in ("--", "#ERROR!", "ERROR"):
         return "--"
     t = re.sub(
         r'(?i)(tel\.?|telefono|phone|centralino|mob\.?|cell\.?|whatsapp)[:\s]*',
@@ -268,7 +269,6 @@ def cerca_telefono_in_pagina_contatti(url_base, soup_iniziale):
         return "--"
 
 def estrai_estratti_legali_sito(url_base):
-    """Per le micro-PMI assenti da LinkedIn, cerca riferimenti a Legale Rappresentante / Amministratore / Titolare nelle pagine Chi siamo o Privacy del sito."""
     estratti = []
     try:
         parsed = urlparse(url_base if "://" in url_base else f"https://www.{url_base}")
@@ -502,7 +502,7 @@ def cerca_id_hubspot_contact(
                 "filters": [{"propertyName": "email", "operator": "EQ", "value": em_c}]
             })
 
-    if telefono and telefono != "--" and len(filter_groups) < 5:
+    if telefono and telefono not in ("--", "#ERROR!", "ERROR") and len(filter_groups) < 5:
         ultime_cifre = re.sub(r'\D', '', str(telefono))[-8:]
         if len(ultime_cifre) >= 8:
             filter_groups.append({
@@ -859,7 +859,7 @@ def bonifica_link_scartati(worksheet_master, dati):
         time.sleep(1.5)
 
 def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
-    print("Verifica ultimi 30 contatti in 'Nuovi Prospect' (Referenti + Telefoni + Pulizia)...")
+    print("Verifica ultimi 30 contatti in 'Nuovi Prospect' (Referenti + Riparazione '#ERROR!' Telefoni)...")
     tot_righe = len(dati_prospect)
     for idx in range(max(1, tot_righe - 30), tot_righe):
         if not ha_capacita_gemini():
@@ -880,7 +880,7 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
         nome_az = pulisci_campo_nome_azienda(nome_az_raw).upper()
         aveva_prefisso_nome = (nome_az != nome_az_raw)
         if aveva_prefisso_nome:
-            worksheet_assistente.update(values=[[nome_az]], range_name=f"A{num_riga_sheet}")
+            worksheet_assistente.update(values=[[nome_az]], range_name=f"A{num_riga_sheet}", value_input_option='RAW')
 
         dominio_az = estrai_dominio(url_az)
         if any(agg in dominio_az for agg in AGGREGATORI_DA_BLOCCARE):
@@ -896,19 +896,20 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
                 if email_valida(nuova_em_az):
                     email_errata_precedente = email_ref_pulita
                     email_ref_pulita = nuova_em_az
-                    worksheet_assistente.update(values=[[email_ref_pulita]], range_name=f"H{num_riga_sheet}")
+                    worksheet_assistente.update(values=[[email_ref_pulita]], range_name=f"H{num_riga_sheet}", value_input_option='RAW')
 
         cifre_att = re.sub(r'\D', '', telefono_att)
         if cifre_att.startswith('39') and len(cifre_att) == 13:
             cifre_att = cifre_att[2:]
         era_piva = is_partita_iva_italiana(cifre_att)
         era_doppio39 = telefono_att.startswith('+39 390')
+        era_formula_error = telefono_att.startswith('#ERROR') or telefono_att == 'ERROR'
 
         era_surl_bloccata = (referente_att == "N/D" and bool(re.search(r'(?i)s\.?u\.?r\.?l', nome_az)))
         manca_ref = (not referente_att or referente_att == "--" or era_surl_bloccata)
-        manca_tel = (not telefono_att or telefono_att == "--" or era_piva or era_doppio39)
+        manca_tel = (not telefono_att or telefono_att == "--" or era_formula_error or era_piva or era_doppio39)
 
-        tel_corretto = normalizza_telefono_outbound(telefono_att) if not era_piva else "--"
+        tel_corretto = normalizza_telefono_outbound(telefono_att) if not (era_piva or era_formula_error) else "--"
 
         if email_errata_precedente:
             contact_id_em = cerca_id_hubspot_contact(
@@ -929,7 +930,7 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
                 tel_corretto, "--", "--"
             )
             if not nuovo_stato.startswith("Errore CRM"):
-                worksheet_assistente.update(values=[[nuovo_stato]], range_name=f"E{num_riga_sheet}")
+                worksheet_assistente.update(values=[[nuovo_stato]], range_name=f"E{num_riga_sheet}", value_input_option='RAW')
 
         if manca_ref or manca_tel or aveva_prefisso_nome:
             nome_dm, ruolo_dm, email_dm = "SCONOSCIUTO", "NESSUNO", "NESSUNA"
@@ -939,10 +940,10 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
                 if nome_dm != "SCONOSCIUTO":
                     ref_c = f"{nome_dm.upper()} {ruolo_dm.upper()}".strip()
                     em_f = email_dm if email_valida(email_dm) else "NESSUNA"
-                    worksheet_assistente.update(values=[[ref_c, em_f]], range_name=f"G{num_riga_sheet}:H{num_riga_sheet}")
+                    worksheet_assistente.update(values=[[ref_c, em_f]], range_name=f"G{num_riga_sheet}:H{num_riga_sheet}", value_input_option='RAW')
                     print(f"   Referente recuperato per {nome_az}: {ref_c} | {em_f}")
                 else:
-                    worksheet_assistente.update(values=[["N/D", "NESSUNA"]], range_name=f"G{num_riga_sheet}:H{num_riga_sheet}")
+                    worksheet_assistente.update(values=[["N/D", "NESSUNA"]], range_name=f"G{num_riga_sheet}:H{num_riga_sheet}", value_input_option='RAW')
 
             tel_trovato = None
             if manca_tel:
@@ -959,9 +960,10 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
                     except Exception:
                         pass
                 if tel_trovato:
-                    worksheet_assistente.update(values=[[tel_trovato]], range_name=f"J{num_riga_sheet}")
-                elif era_piva:
-                    worksheet_assistente.update(values=[["--"]], range_name=f"J{num_riga_sheet}")
+                    worksheet_assistente.update(values=[[tel_trovato]], range_name=f"J{num_riga_sheet}", value_input_option='RAW')
+                    print(f"   Telefono riparato/aggiornato per {nome_az}: {tel_trovato}")
+                elif era_piva or era_formula_error:
+                    worksheet_assistente.update(values=[["--"]], range_name=f"J{num_riga_sheet}", value_input_option='RAW')
 
             if nome_dm != "SCONOSCIUTO" or tel_trovato or aveva_prefisso_nome:
                 contact_id = cerca_id_hubspot_contact(
@@ -978,7 +980,7 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
                         nome_azienda_pulito=nome_az
                     )
                     if stato_agg == "Già in HubSpot (Arricchito)" and stato_crm_att == "Già in HubSpot":
-                        worksheet_assistente.update(values=[[stato_agg]], range_name=f"E{num_riga_sheet}")
+                        worksheet_assistente.update(values=[[stato_agg]], range_name=f"E{num_riga_sheet}", value_input_option='RAW')
             time.sleep(1.0)
 
 def main():
@@ -1032,14 +1034,8 @@ def main():
         esito_attuale = riga[3].strip().upper() if len(riga) > 3 else ""
 
         dominio = estrai_dominio(url_sito) if url_sito else ""
-        orfan_agente = (
-            esito_attuale == "AGENTE"
-            and i >= max(1, len(dati) - 25)
-            and dominio
-            and dominio not in domini_gia_in_prospect
-        )
 
-        if url_sito and (not esito_attuale or orfan_agente):
+        if url_sito and not esito_attuale:
             numero_riga = i + 1
             if "://" not in url_sito:
                 url_sito = f"https://www.{dominio}"
@@ -1085,7 +1081,7 @@ def main():
                     time.sleep(0.8)
                     continue
 
-                if not da_annuncio_attivo and not orfan_agente and not any(kw in testo_check for kw in PAROLE_CHIAVE_AGENTE):
+                if not da_annuncio_attivo and not any(kw in testo_check for kw in PAROLE_CHIAVE_AGENTE):
                     worksheet_master.update(values=[[dominio, titolo, "ESCLUSO", data_odierna]], range_name=f"B{numero_riga}:E{numero_riga}")
                     print(f"   Riga {numero_riga} esclusa a costo zero (nessun termine agente): {dominio}")
                     time.sleep(0.8)
@@ -1100,12 +1096,12 @@ def main():
                 regola_homepage = "- Homepage, Chi siamo, Prodotti, News, Privacy/Cookie o Contatti senza ricerca aperta di agenti/venditori."
                 if da_annuncio_attivo:
                     nota_filone2 = (
-                        f"\nNOTA IMPORTANTE FILONE ANNUNCI ATTIVI: Questa azienda ha pubblicato nell'ultimo mese un annuncio "
-                        f"verificato di ricerca Agenti di Commercio sui portali lavoro: '{col_a_info}'. "
+                        f"\nNOTA IMPORTANTE FILONE ANNUNCI ATTIVI: Questa azienda ha pubblicato un annuncio "
+                        f"verificato di ricerca Agenti di Commercio sui portali lavoro/ATS: '{col_a_info}'. "
                         f"Anche se questa pagina e la Homepage del sito ufficiale e non ripete l'annuncio, classifica come AGENTE "
                         f"PURCHE il sito appartenga davvero a un'azienda/PMI B2B reale operante in Italia e NON rientri nei settori esclusi sotto!\n"
                     )
-                    regola_homepage = "- (Ignora l'assenza dell'annuncio in Homepage perche gia verificato su portale esterno, ma escludi tassativamente se rientra nei settori/categorie vietate sotto)."
+                    regola_homepage = "- (Ignora l'assenza dell'annuncio in Homepage perche gia verificato su portale ATS/lavoro esterno, ma escludi tassativamente se rientra nei settori/categorie vietate sotto)."
 
                 prompt_web = f"""Analizza questa pagina web per una societa di ricerca e selezione agenti di commercio.
 URL: {url_sito} | Dominio: {dominio} | Titolo: {titolo}
@@ -1138,7 +1134,7 @@ Testo: {testo}"""
                 testo_risposta = chiama_gemini_con_fallback(prompt_web, pausa_iniziale=3)
                 parti = parse_risposta_sito(testo_risposta) or ["ESCLUSO", "SCONOSCIUTO", "NESSUNA", "--", "--", "--", "--"]
 
-                esito = "AGENTE" if orfan_agente else parti[0]
+                esito = parti[0]
                 nome_reale = pulisci_campo_nome_azienda(parti[1])
                 if nome_reale == "SCONOSCIUTO" and esito == "AGENTE":
                     nome_reale = dominio.split('.')[0].upper()
@@ -1163,6 +1159,7 @@ Testo: {testo}"""
                     nome_pulito = pulisci_nome_azienda(nome_reale)
                     if (nome_pulito and nome_pulito in aziende_gia_in_prospect) or (dominio in domini_gia_in_prospect):
                         print(f"   Salto {nome_reale}: già in Nuovi Prospect.")
+                        worksheet_master.update(values=[["DUPLICATO"]], range_name=f"D{numero_riga}")
                         continue
 
                     nome_dm, ruolo_dm, email_dm = cerca_decision_maker_osint(
@@ -1213,11 +1210,12 @@ Testo: {testo}"""
                         email_azienda_finale, referente_completo, email_referente_finale,
                         data_odierna, telefono_finale if telefono_finale else "--"
                     ]
+                    # Usa SEMPRE value_input_option='RAW' per evitare che Google Sheets interpreti '+39 ...' come formula '#ERROR!'
                     try:
-                        worksheet_assistente.append_row(nuova_riga, value_input_option='USER_ENTERED')
+                        worksheet_assistente.append_row(nuova_riga, value_input_option='RAW')
                     except Exception:
                         worksheet_assistente.add_rows(500)
-                        worksheet_assistente.append_row(nuova_riga, value_input_option='USER_ENTERED')
+                        worksheet_assistente.append_row(nuova_riga, value_input_option='RAW')
                     print(f"   Prospect salvato: {nome_reale.upper()} | Ref: {referente_completo} | Tel: {telefono_finale}")
 
                     if nome_pulito and nome_pulito not in ("SCONOSCIUTO", "N/D", "--"):
