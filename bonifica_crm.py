@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bonifica_crm.py (v3 - Auto-Discovery Proprietà HubSpot Referente + MAIUSCOLO Rigoroso)
+bonifica_crm.py (v4 - Allineato a Layout Scheda HubSpot CRM: REFERENTE senza parentesi + Append Multi-Referente/Email + MAIUSCOLO)
 Secondo workflow automatizzato per bonificare e arricchire su HubSpot i contatti
 privi di email, telefono e referente presenti nel Google Sheet dedicato.
 """
@@ -1421,11 +1421,11 @@ NOME COGNOME | RUOLO | EMAIL_DIRETTA_REALE_O_NESSUNA"""
     if any(excl in ruolo_ref.lower() for excl in EXCLUDED_ROLE_KEYWORDS):
         return False, None, None, all_observed, extra_phone
 
-    # Tutti i dati testuali arricchiti (esclusi email e URL) devono essere rigorosamente in MAIUSCOLO
+    # Tutti i dati testuali arricchiti (esclusi email e URL) in MAIUSCOLO, stile CRM ("NOME COGNOME RUOLO")
     nome_upper = " ".join(nome_ref.split()).upper()
     ruolo_upper = " ".join(ruolo_ref.split()).upper() if ruolo_ref else ""
     if ruolo_upper and ruolo_upper not in ("NESSUNO", "N/A", "ND", "NONE"):
-        referente_display = f"{nome_upper} ({ruolo_upper})"
+        referente_display = f"{nome_upper} {ruolo_upper}"
     else:
         ruolo_upper = ""
         referente_display = nome_upper
@@ -1443,27 +1443,20 @@ NOME COGNOME | RUOLO | EMAIL_DIRETTA_REALE_O_NESSUNA"""
 # ==============================================================================
 # CLIENT HUBSPOT CRM v3 (SEARCH SENZA DUPLICATI + PATCH SOLO CAMPI MANCANTI)
 # ==============================================================================
-def split_referente_display_upper(referente_str: Optional[str]) -> Tuple[str, str, str]:
-    """
-    Da 'GIACOMO BIAGIONI (TITOLARE)' estrae:
-    - full_upper: 'GIACOMO BIAGIONI (TITOLARE)'
-    - name_only_upper: 'GIACOMO BIAGIONI'
-    - role_only_upper: 'TITOLARE'
-    """
+def extract_person_name_tokens_upper(referente_str: str) -> List[str]:
+    """Estrae le prime 2 parole del nome/cognome del referente per verificare se è già presente in REFERENTE."""
     if not referente_str:
-        return "", "", ""
-    s = " ".join(referente_str.strip().split()).upper()
-    m = re.match(r"^(.+?)\s*\(([^()]+)\)\s*$", s)
-    if m:
-        return s, m.group(1).strip(), m.group(2).strip()
-    return s, s, ""
+        return []
+    cleaned = re.sub(r"[^A-ZÀ-Ÿ\s]", " ", referente_str.upper())
+    words = [w for w in cleaned.split() if len(w) >= 2]
+    return words[:2]
 
 
 class HubSpotClient:
     BASE_URL = "https://api.hubapi.com"
     BASE_READ_PROPS = [
         "email", "hs_additional_emails", "phone", "mobilephone",
-        "website", "company", "firstname", "lastname", "jobtitle",
+        "website", "company", "firstname", "city",
     ]
 
     def __init__(self, access_token: str) -> None:
@@ -1473,88 +1466,50 @@ class HubSpotClient:
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
         })
-        self.all_contact_props: Set[str] = set()
-        self.custom_referente_props: List[str] = []
-        self.custom_ruolo_props: List[str] = []
-        self._discover_contact_properties()
+        self.referente_prop_name: str = "referente"
+        self._discover_referente_property()
 
-    def _discover_contact_properties(self) -> None:
+    def _discover_referente_property(self) -> None:
         """
-        Interroga lo schema reale delle proprietà Contatto su HubSpot per scoprire:
-        - qualsiasi proprietà custom dedicata al Referente (per internal name o label, es. 'referente', 'nome_referente', ecc.)
-        - qualsiasi proprietà custom dedicata al Ruolo Referente
-        - se 'referente' non esiste ancora su HubSpot, tenta di crearla automaticamente (se il token ha lo scope schemas)
-          e popola sempre anche le proprietà standard visibili in scheda ('lastname' e 'jobtitle').
+        Individua con precisione il nome interno della proprietà 'REFERENTE' visibile nella scheda contatto HubSpot
+        (cercando prima match esatto su label=='REFERENTE' o name=='referente', poi match parziale).
+        NON tocca mai 'lastname' né 'jobtitle' per mantenere intatta l'intestazione 'Nome' = Nome Azienda.
         """
         url = f"{self.BASE_URL}/crm/v3/properties/contacts"
         try:
             resp = self.session.get(url, timeout=15)
             if resp.status_code == 200:
                 results = resp.json().get("results") or []
+                exact_match: Optional[str] = None
+                partial_match: Optional[str] = None
+
                 for p in results:
                     name = (p.get("name") or "").strip()
-                    label = (p.get("label") or "").strip().lower()
-                    field_type = (p.get("fieldType") or "").strip().lower()
+                    label = (p.get("label") or "").strip()
                     modification = p.get("modificationMetadata") or {}
-                    read_only = bool(modification.get("readOnlyValue"))
-                    if not name or read_only:
+                    if not name or modification.get("readOnlyValue"):
                         continue
-                    self.all_contact_props.add(name)
+                    if label.upper() == "REFERENTE" or name.lower() == "referente":
+                        exact_match = name
+                        break
+                    if "referente" in label.lower() or "referente" in name.lower():
+                        if not partial_match:
+                            partial_match = name
 
-                    # Accetta solo campi testuali liberi per evitare errori su dropdown/enumeration
-                    if field_type not in ("text", "textarea"):
-                        continue
-                    low_name = name.lower()
-                    if any(excl in low_name for excl in ("email", "mail", "phone", "tel", "cell", "id", "owner", "hubspot")):
-                        continue
+                if exact_match:
+                    self.referente_prop_name = exact_match
+                elif partial_match:
+                    self.referente_prop_name = partial_match
 
-                    if "ruolo" in low_name or "ruolo" in label:
-                        if "referent" in low_name or "referent" in label:
-                            self.custom_ruolo_props.append(name)
-                    elif (
-                        low_name in ("referente", "nome_referente", "referente_aziendale", "contatto_referente", "decision_maker")
-                        or "referente" in low_name
-                        or "referente" in label
-                    ):
-                        self.custom_referente_props.append(name)
-
-                logger.info(
-                    "Schema HubSpot rilevato: %d proprietà scrivibili | Campi custom Referente=%s | Ruolo=%s",
-                    len(self.all_contact_props),
-                    self.custom_referente_props or "nessuno (uso lastname + jobtitle)",
-                    self.custom_ruolo_props or "jobtitle standard",
-                )
-
-                # Se non esiste alcuna proprietà custom 'referente', prova a crearla (non bloccante se manca scope)
-                if not self.custom_referente_props:
-                    self._try_create_referente_property()
+                logger.info("Proprietà HubSpot mappata per 'REFERENTE': internal_name='%s'", self.referente_prop_name)
             else:
-                logger.warning("Impossibile leggere schema proprietà HubSpot (HTTP %s). Uso fallback standard.", resp.status_code)
+                logger.warning("Lettura proprietà HubSpot HTTP %s, uso internal_name='referente'", resp.status_code)
         except Exception as exc:
-            logger.warning("Errore discovery proprietà HubSpot: %s", exc)
-
-    def _try_create_referente_property(self) -> None:
-        url = f"{self.BASE_URL}/crm/v3/properties/contacts"
-        payload = {
-            "name": "referente",
-            "label": "Referente",
-            "type": "string",
-            "fieldType": "text",
-            "groupName": "contactinformation",
-            "description": "Nome e ruolo del referente aziendale (in MAIUSCOLO)",
-        }
-        try:
-            resp = self.session.post(url, json=payload, timeout=10)
-            if resp.status_code in (200, 201):
-                self.all_contact_props.add("referente")
-                self.custom_referente_props.append("referente")
-                logger.info("Creata automaticamente la proprietà custom 'referente' su HubSpot!")
-        except Exception:
-            pass
+            logger.warning("Errore discovery proprietà REFERENTE su HubSpot: %s", exc)
 
     @property
     def read_props(self) -> List[str]:
-        return list(dict.fromkeys(self.BASE_READ_PROPS + self.custom_referente_props + self.custom_ruolo_props))
+        return list(dict.fromkeys(self.BASE_READ_PROPS + [self.referente_prop_name]))
 
     def _search_contacts(self, filter_groups: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if not filter_groups:
@@ -1603,8 +1558,8 @@ class HubSpotClient:
         fg_eq: List[Dict[str, Any]] = []
         for val in candidates_eq:
             if val:
-                fg_eq.append({"filters": [{"propertyName": "company", "operator": "EQ", "value": val}]})
                 fg_eq.append({"filters": [{"propertyName": "firstname", "operator": "EQ", "value": val}]})
+                fg_eq.append({"filters": [{"propertyName": "company", "operator": "EQ", "value": val}]})
         if fg_eq:
             res = self._search_contacts(fg_eq[:5])
             if res:
@@ -1619,13 +1574,13 @@ class HubSpotClient:
             fg_tokens = [
                 {
                     "filters": [
-                        {"propertyName": "company", "operator": "CONTAINS_TOKEN", "value": tok}
+                        {"propertyName": "firstname", "operator": "CONTAINS_TOKEN", "value": tok}
                         for tok in top_tokens
                     ]
                 },
                 {
                     "filters": [
-                        {"propertyName": "firstname", "operator": "CONTAINS_TOKEN", "value": tok}
+                        {"propertyName": "company", "operator": "CONTAINS_TOKEN", "value": tok}
                         for tok in top_tokens
                     ]
                 },
@@ -1634,7 +1589,7 @@ class HubSpotClient:
             verified = []
             for r in res:
                 props = r.get("properties") or {}
-                hay = f"{props.get('company') or ''} {props.get('firstname') or ''}".upper()
+                hay = f"{props.get('firstname') or ''} {props.get('company') or ''}".upper()
                 hay_words = set(re.split(r"[^A-Z0-9À-Ÿ]+", hay))
                 if all(tok in hay_words for tok in top_tokens):
                     verified.append(r)
@@ -1658,64 +1613,69 @@ class HubSpotClient:
         email_referente: Optional[str],
         phone: Optional[str],
         website: Optional[str],
+        citta: Optional[str] = None,
     ) -> Tuple[bool, str]:
         contact_id = contact["id"]
         props = contact.get("properties") or {}
         updates: Dict[str, str] = {}
 
-        existing_email = (props.get("email") or "").strip().lower()
-        existing_add = (props.get("hs_additional_emails") or "").strip().lower()
+        # 1. GESTIONE E-MAIL (sempre in minuscolo; accoda eventuali email aggiuntive senza sovrascrivere)
+        existing_primary = (props.get("email") or "").strip().lower()
+        existing_add_raw = (props.get("hs_additional_emails") or "").strip().lower()
+        existing_add_list = [e.strip() for e in re.split(r"[;,]", existing_add_raw) if e.strip()]
+        all_existing_emails = ({existing_primary} if existing_primary else set()) | set(existing_add_list)
 
-        # Indirizzi email sempre in minuscolo
-        distinct_emails: List[str] = []
-        for candidate in (email_referente, email_azienda):
-            if candidate and candidate.strip().lower() not in distinct_emails:
-                distinct_emails.append(candidate.strip().lower())
+        new_candidates: List[str] = []
+        for cand in (email_referente, email_azienda):
+            if cand:
+                c_low = cand.strip().lower()
+                if c_low and c_low not in new_candidates:
+                    new_candidates.append(c_low)
 
-        if not existing_email and distinct_emails:
-            updates["email"] = distinct_emails[0]
-            if len(distinct_emails) > 1 and distinct_emails[1] not in existing_add:
-                updates["hs_additional_emails"] = (
-                    f"{existing_add};{distinct_emails[1]}" if existing_add else distinct_emails[1]
-                )
-        elif existing_email and distinct_emails:
-            extras = [e for e in distinct_emails if e != existing_email and e not in existing_add]
-            if extras and not existing_add:
-                updates["hs_additional_emails"] = ";".join(extras)
+        if not existing_primary and new_candidates:
+            updates["email"] = new_candidates[0]
+            all_existing_emails.add(new_candidates[0])
+            rem = [e for e in new_candidates[1:] if e not in all_existing_emails]
+            if rem:
+                updates["hs_additional_emails"] = ";".join(existing_add_list + rem)
+        elif existing_primary and new_candidates:
+            rem = [e for e in new_candidates if e not in all_existing_emails]
+            if rem:
+                updates["hs_additional_emails"] = ";".join(existing_add_list + rem)
 
-        # Telefono in MAIUSCOLO (cifre e prefisso +39)
+        # 2. GESTIONE CAMPO 'REFERENTE' (MAIUSCOLO, senza toccare Nome/Cognome della scheda)
+        #    Se 'REFERENTE' è vuoto -> scrive es. "GIACOMO BIAGIONI TITOLARE"
+        #    Se 'REFERENTE' contiene già un'altra persona (es. "CRISTINA BIAGIONI RESP ACQUISTI...") ->
+        #    aggiunge il nuovo referente separato da " - " così non perdi lo storico né perdi il nuovo referente!
+        if referente:
+            ref_up = " ".join(referente.strip().split()).upper()
+            curr_ref = " ".join((props.get(self.referente_prop_name) or "").strip().split())
+            curr_ref_up = curr_ref.upper()
+
+            if not curr_ref_up:
+                updates[self.referente_prop_name] = ref_up
+            else:
+                person_tokens = extract_person_name_tokens_upper(ref_up)
+                already_listed = bool(person_tokens) and all(tok in curr_ref_up for tok in person_tokens)
+                if not already_listed:
+                    updates[self.referente_prop_name] = f"{curr_ref_up} - {ref_up}"
+
+        # 3. NUMERO DI TELEFONO (solo se vuoto in HubSpot)
         if not (props.get("phone") or "").strip() and phone:
             updates["phone"] = phone.strip().upper()
 
-        # Referente e Ruolo rigorosamente in MAIUSCOLO sia su campi custom sia su campi standard visibili
-        full_ref_up, name_only_up, role_only_up = split_referente_display_upper(referente)
-        if full_ref_up:
-            # 1) Tutte le proprietà custom Referente trovate nello schema HubSpot (es. 'referente', 'nome_referente')
-            target_ref_props = self.custom_referente_props if self.custom_referente_props else ["referente"]
-            for r_prop in target_ref_props:
-                if not (props.get(r_prop) or "").strip():
-                    updates[r_prop] = full_ref_up
-
-            # 2) Eventuali proprietà custom Ruolo Referente
-            if role_only_up:
-                for ruolo_prop in self.custom_ruolo_props:
-                    if not (props.get(ruolo_prop) or "").strip():
-                        updates[ruolo_prop] = role_only_up
-
-            # 3) Proprietà standard HubSpot sempre visibili nell'intestazione scheda contatto:
-            #    Nel tuo HubSpot 'firstname' contiene il NOME AZIENDA in maiuscolo, quindi 'lastname' è vuoto
-            #    e 'jobtitle' (Qualifica / Job Title) mostra il ruolo subito sotto!
-            if (not self.all_contact_props or "lastname" in self.all_contact_props) and not (props.get("lastname") or "").strip():
-                updates["lastname"] = f"- {name_only_up}" if (props.get("firstname") or "").strip() else full_ref_up
-
-            if role_only_up and (not self.all_contact_props or "jobtitle" in self.all_contact_props) and not (props.get("jobtitle") or "").strip():
-                updates["jobtitle"] = role_only_up
-
-        # URL sito web sempre in minuscolo
+        # 4. URL SITO WEB (in minuscolo, solo se mancante o invalido)
         curr_web = (props.get("website") or "").strip()
         _, curr_web_invalid, _ = sanitize_and_classify_url(curr_web)
         if website and (not curr_web or curr_web_invalid):
             updates["website"] = website.strip()
+
+        # 5. CITTA' (MAIUSCOLO, solo se mancante sulla scheda HubSpot)
+        if not (props.get("city") or "").strip() and citta:
+            comune, prov = parse_city_components(citta)
+            clean_c = (comune or prov or citta).strip().upper()
+            if clean_c:
+                updates["city"] = clean_c
 
         if not updates:
             return True, "ARRICCHITO IN HUBSPOT"
@@ -1726,7 +1686,7 @@ class HubSpotClient:
         url = f"{self.BASE_URL}/crm/v3/objects/contacts/{contact_id}"
         payload_props = dict(updates)
 
-        for _ in range(6):
+        for _ in range(5):
             if not payload_props:
                 return True, "ARRICCHITO IN HUBSPOT"
             resp = self.session.patch(url, json={"properties": payload_props}, timeout=15)
@@ -1736,18 +1696,9 @@ class HubSpotClient:
             body = resp.text or ""
             logger.warning("HubSpot PATCH %s HTTP %s: %s", contact_id, resp.status_code, body[:300])
 
-            # Se una specifica proprietà non esiste nello schema HubSpot, rimuove solo quella e riprova
-            if "PROPERTY_DOESNT_EXIST" in body:
-                removed_any = False
-                for k in list(payload_props.keys()):
-                    if k in body and k not in ("email", "phone", "website"):
-                        payload_props.pop(k, None)
-                        removed_any = True
-                if not removed_any and "referente" in payload_props:
-                    payload_props.pop("referente", None)
-                    removed_any = True
-                if removed_any:
-                    continue
+            if "PROPERTY_DOESNT_EXIST" in body and self.referente_prop_name in payload_props:
+                payload_props.pop(self.referente_prop_name, None)
+                continue
 
             if "hs_additional_emails" in payload_props and ("hs_additional_emails" in body or resp.status_code in (400, 409)):
                 payload_props.pop("hs_additional_emails", None)
@@ -2011,6 +1962,7 @@ def main() -> None:
                 email_referente=email_referente,
                 phone=phone_outbound,
                 website=final_site,
+                citta=citta,
             )
         else:
             hs_status = "NON TROVATO IN HUBSPOT (DATI ESTRATTI)"
