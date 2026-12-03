@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bonifica_crm.py
+bonifica_crm.py (v2 - Potenziamento Ricerca Referente & Pattern Email Diretta)
 Secondo workflow automatizzato per bonificare e arricchire su HubSpot i contatti
 privi di email, telefono e referente presenti nel Google Sheet dedicato.
 """
 
+import html
 import json
 import logging
 import os
@@ -88,17 +89,42 @@ FAKE_EMAIL_FRAGMENTS = (
     "fontawesome", "bootstrap", "cloudflare", "googleapis", "email@email",
     "nome@cognome", "info@sito", "test@", "user@", "noreply", "no-reply",
     "donotreply", "postmaster@", "hostmaster@", "abuse@", "webmaster@",
-    "privacy@", "dpo@", "gdpr@", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp",
+    "privacy@", "dpo@", "gdpr@", "iubenda.com", "cookiebot",
+    ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".js", ".css",
 )
+
+ROLE_LOCAL_PARTS: Set[str] = {
+    "info", "contatti", "contact", "contacts", "commerciale", "vendite", "sales",
+    "export", "amministrazione", "admin", "segreteria", "ufficio", "ordini",
+    "orders", "acquisti", "hr", "risorseumane", "lavoro", "jobs", "careers",
+    "assistenza", "support", "supporto", "help", "service", "marketing",
+    "comunicazione", "press", "privacy", "dpo", "gdpr", "pec", "fatture",
+    "fatturazione", "contabilita", "logistica", "magazzino", "produzione",
+    "tecnico", "ufficiotecnico", "qualita", "direzione", "reception", "ced",
+    "web", "shop", "store", "ecommerce", "clienti", "servizioclienti", "welcome",
+    "hello", "ciao", "mail", "posta", "preventivi", "gare", "uff.acquisti",
+}
 
 PORTAL_OR_SOCIAL_DOMAINS = (
     "facebook.com", "fb.com", "instagram.com", "linkedin.com",
     "autoscout24.it", "subito.it", "paginegialle.it", "paginebianche.it",
     "ufficiocamerale.it", "fatturatoitalia.it", "informazione-aziende.it",
-    "registroimprese.it", "reportaziende.it", "kompass.com", "europages.",
-    "trustpilot.com", "youtube.com", "youtu.be", "tiktok.com", "linktr.ee",
-    "google.com", "google.it", "tripadvisor.", "yelp.", "amazon.", "ebay.",
-    "trovaprezzi.it", "pagineaziende.it", "aziendeitalia.com", "wikipedia.org",
+    "registroimprese.it", "registroaziende.it", "reportaziende.it",
+    "misterimprese.it", "reteimprese.it", "imprese-italia.it", "trova-aziende.it",
+    "elenco-aziende.com", "visureitalia.com", "atoka.io", "cribis.com",
+    "cerved.com", "dnb.com", "verifiche.info", "creditsafe.com", "cylex-italia.it",
+    "kompass.com", "europages.", "trustpilot.com", "youtube.com", "youtu.be",
+    "tiktok.com", "linktr.ee", "google.com", "google.it", "tripadvisor.",
+    "yelp.", "amazon.", "ebay.", "trovaprezzi.it", "pagineaziende.it",
+    "aziendeitalia.com", "wikipedia.org", "concessionari.", "distillering.com",
+    "tannico.it", "xtrawine.com", "callmewine.com", "vivino.com", "iubenda.com",
+)
+
+DIRECTORY_HOST_REGEX = re.compile(
+    r"(paginegialle|paginebianche|ufficiocamerale|fatturatoitalia|registroaziend|"
+    r"registroimpres|reportaziend|informazione-aziend|misterimpres|reteimpres|"
+    r"trova-aziend|elencoaziend|visure|tuttocoop|aziende\.it|aziendeitalia)",
+    re.IGNORECASE,
 )
 
 NON_URL_PHRASES = (
@@ -119,10 +145,43 @@ SURNAME_PARTICLES = {
     "lo", "la", "le", "li", "van", "von", "san", "sant", "santa",
 }
 
+ITALIAN_PROVINCES = {
+    "agrigento", "alessandria", "ancona", "aosta", "arezzo", "ascoli piceno", "asti",
+    "avellino", "bari", "barletta", "andria", "trani", "belluno", "benevento", "bergamo",
+    "biella", "bologna", "bolzano", "brescia", "bresca", "brindisi", "cagliari", "caltanissetta",
+    "campobasso", "caserta", "catania", "catanzaro", "chieti", "como", "cosenza", "cremona",
+    "crotone", "cuneo", "enna", "fermo", "ferrara", "firenze", "foggia", "forli", "cesena",
+    "frosinone", "genova", "gorizia", "grosseto", "imperia", "isernia", "l'aquila", "aquila",
+    "la spezia", "latina", "lecce", "lecco", "livorno", "lodi", "lucca", "macerata", "mantova",
+    "massa", "carrara", "matera", "messina", "milano", "modena", "monza", "brianza", "napoli",
+    "novara", "nuoro", "oristano", "padova", "palermo", "parma", "pavia", "perugia", "pesaro",
+    "urbino", "pescara", "piacenza", "pisa", "pistoia", "pordenone", "potenza", "prato",
+    "ragusa", "ravenna", "reggio calabria", "reggio emilia", "rieti", "rimini", "roma",
+    "rovigo", "salerno", "sassari", "savona", "siena", "siracusa", "sondrio", "sud sardegna",
+    "taranto", "teramo", "terni", "torino", "trapani", "trento", "treviso", "trieste", "udine",
+    "varese", "venezia", "verbania", "vercelli", "verona", "vibo valentia", "vicenza", "viterbo",
+}
+
+SECTOR_SPLIT_WORDS = (
+    "logistica", "trasporti", "spedizioni", "vetrerie", "impianti", "farmaceutici",
+    "cosmetics", "cosmetici", "alimentare", "alimentari", "salumi", "caffe",
+    "bevande", "packaging", "imballaggi", "serramenti", "infissi", "edilizia",
+    "costruzioni", "informatica", "software", "digital", "sistemi", "tecnologie",
+    "energia", "rinnovabili", "solare", "ambiente", "servizi", "service",
+    "group", "holding", "italia", "ricambi", "gomme", "auto", "mobility",
+    "arredamenti", "arreda", "design", "grafica", "stampa", "editoria",
+    "agricoltura", "agricola", "vini", "cantine", "medical", "diagnostica",
+)
+
 EXCLUDED_ROLE_KEYWORDS = (
     "area manager", "capo area", "capoarea", "district manager",
     "regional manager", "store manager",
 )
+
+GENERIC_ALIAS_STOPWORDS = {
+    "VETRERE E CRISTALLERIE", "VETRERIE E CRISTALLERIE", "SISTEMI PER L'IMBALLAGGIO",
+    "SERVIZI E TRASPORTI", "NUOVE INIZIATIVE IN AGRICOLTURA", "TUSCANY WINE TOURS & SHOP",
+}
 
 FUORI_TARGET_PATTERNS = [
     # Agenzie immobiliari
@@ -145,54 +204,176 @@ FUORI_TARGET_PATTERNS = [
 ]
 FUORI_TARGET_RE = re.compile("|".join(FUORI_TARGET_PATTERNS), re.IGNORECASE)
 
+LEGAL_SUFFIX_RE = re.compile(
+    r"\b("
+    r"s\.?\s*r\.?\s*l\.?\s*s\.?|s\.?\s*u\.?\s*r\.?\s*l\.?|s\.?\s*r\.?\s*l\.?|"
+    r"s\.?\s*p\.?\s*a\.?|s\.?\s*a\.?\s*p\.?\s*a\.?|s\.?\s*a\.?\s*s\.?|"
+    r"s\.?\s*n\.?\s*c\.?|s\.?\s*c\.?\s*a\.?\s*r\.?\s*l\.?|s\.?\s*s\.?|"
+    r"soc\.?\s*coop\.?|societ[aà]\s+cooperativa|societ[aà]\s+benefit|"
+    r"societ[aà]\s+agricola|soc\.?\s*agricola|unipersonale|in\s+liquidazione|"
+    r"e\s+c\.?|&\s*c\.?"
+    r")(\b|\.)",
+    re.IGNORECASE,
+)
+
 
 # ==============================================================================
-# HELPER DI NORMALIZZAZIONE E VALIDAZIONE MATEMATICA
+# HELPER DI PULIZIA AZIENDA, ALIAS, CITTA', P.IVA, URL ED EMAIL
 # ==============================================================================
 def is_fuori_target(nome_azienda: str, sito_web: str) -> bool:
     return bool(FUORI_TARGET_RE.search(f"{nome_azienda or ''} | {sito_web or ''}"))
 
 
+def _strip_legal_forms(text: str) -> str:
+    if not text:
+        return ""
+    s = LEGAL_SUFFIX_RE.sub(" ", text)
+    s = re.sub(r"\bDI\s+[A-ZÀ-Ú']+(?:\s+[A-ZÀ-Ú']+){1,3}$", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+", " ", s).strip(" .,-/()")
+    return s
+
+
 def clean_company_name(raw_name: str) -> str:
-    """Rimuove forme societarie puntate e non (S.r.l., S.p.A., S.u.r.l., S.a.s., ecc.)."""
+    """Restituisce il nome azienda principale pulito (senza forme societarie o duplicazioni)."""
     if not raw_name:
         return ""
-    name = raw_name.strip()
-    no_parens = re.sub(r"\([^)]*\)", " ", name).strip()
-    if len(no_parens) >= 3:
-        name = no_parens
-    legal_re = re.compile(
-        r"\b("
-        r"s\.?\s*r\.?\s*l\.?\s*s\.?|s\.?\s*u\.?\s*r\.?\s*l\.?|s\.?\s*r\.?\s*l\.?|"
-        r"s\.?\s*p\.?\s*a\.?|s\.?\s*a\.?\s*p\.?\s*a\.?|s\.?\s*a\.?\s*s\.?|"
-        r"s\.?\s*n\.?\s*c\.?|s\.?\s*c\.?\s*a\.?\s*r\.?\s*l\.?|s\.?\s*s\.?|"
-        r"soc\.?\s*coop\.?|societ[aà]\s+cooperativa|societ[aà]\s+benefit|"
-        r"societ[aà]\s+agricola|soc\.?\s*agricola|unipersonale|in\s+liquidazione|"
-        r"e\s+c\.?|&\s*c\.?"
-        r")(\b|\.)",
-        re.IGNORECASE,
+    aliases = extract_company_aliases(raw_name, "")
+    if aliases:
+        return aliases[0]
+    return _strip_legal_forms(raw_name) or raw_name.strip()
+
+
+def extract_owner_from_company_name(raw_name: str) -> Optional[str]:
+    """Intercetta il titolare/socio accomandatario scritto nelle ragioni sociali es. 'SAS DI ROSSI MARIO'."""
+    if not raw_name:
+        return None
+    m = re.search(
+        r"\b(?:S\.?A\.?S\.?|S\.?N\.?C\.?|DITTA)\s+DI\s+([A-ZÀ-Ú']+(?:\s+[A-ZÀ-Ú']+){1,3})",
+        raw_name.upper(),
     )
-    name = legal_re.sub(" ", name)
-    name = re.sub(r"\bDI\s+[A-ZÀ-Ú']+(?:\s+[A-ZÀ-Ú']+){1,3}$", " ", name, flags=re.IGNORECASE)
-    name = re.sub(r"[\-–—/]+", " ", name)
-    name = re.sub(r"\s+", " ", name).strip(" .,-")
-    return name or raw_name.strip()
+    if m:
+        cand = re.sub(r"\b(E\s+C\.?|&\s*C\.?)\b.*$", "", m.group(1)).strip(" .,-")
+        if 2 <= len(cand.split()) <= 4:
+            return cand.title()
+    return None
+
+
+def humanize_domain_stem(corporate_domain: str) -> List[str]:
+    """Ricava varianti leggibili dalla radice del dominio (es. transarnologisticasrl.it -> 'transarno logistica')."""
+    if not corporate_domain or "." not in corporate_domain:
+        return []
+    stem = corporate_domain.split(".")[0].lower().strip()
+    stem = re.sub(r"(srl|srls|surl|spa|sas|snc)$", "", stem).strip("-")
+    if len(stem) < 3:
+        return []
+
+    variants: List[str] = []
+    spaced = stem.replace("-", " ").strip()
+    if len(spaced) >= 3:
+        variants.append(spaced)
+
+    for kw in SECTOR_SPLIT_WORDS:
+        if kw in stem and stem != kw:
+            idx = stem.find(kw)
+            left = stem[:idx].strip("-")
+            right = stem[idx + len(kw):].strip("-")
+            parts = [p for p in (left, kw, right) if p]
+            if len(parts) >= 2 and all(len(p) >= 2 for p in parts):
+                human = " ".join(parts).strip()
+                if human not in variants:
+                    variants.insert(0, human)
+                break
+    return variants[:2]
+
+
+def extract_company_aliases(raw_name: str, corporate_domain: str = "") -> List[str]:
+    """
+    Divide ragioni sociali composte con '-' o '(...)' in alias puliti e distinti,
+    aggiungendo la radice del dominio per neutralizzare refusi nel CRM (es. TRANSAMO vs TRANSARNO).
+    """
+    aliases: List[str] = []
+
+    def add_alias(val: str) -> None:
+        v = _strip_legal_forms(val)
+        # Evita ripetizioni adiacenti es. 'DAMAS DAMAS IMPIANTI'
+        words: List[str] = []
+        for w in v.split():
+            if not words or words[-1].upper() != w.upper():
+                words.append(w)
+        v = " ".join(words).strip(" .,-")
+        if len(v) < 2 or v.upper() in GENERIC_ALIAS_STOPWORDS:
+            return
+        if v.upper() not in {a.upper() for a in aliases}:
+            aliases.append(v)
+
+    if raw_name:
+        paren_items = re.findall(r"\(([^)]+)\)", raw_name)
+        base = re.sub(r"\([^)]*\)", " ", raw_name)
+        # Splitta su ' - ', 'SRL-', 'SAS-', '/' ma preserva trattini interni tipo 'E-POWER'
+        chunks = re.split(r"\s+[\-–—/]\s*|\s*[\-–—/]\s+|(?<=\bSRL)[\-–—]|(?<=\bSAS)[\-–—]|(?<=\bSPA)[\-–—]|(?<=\bSNC)[\-–—]", base, flags=re.IGNORECASE)
+        if len(chunks) > 1:
+            cleaned_chunks = [
+                _strip_legal_forms(c) for c in chunks
+                if _strip_legal_forms(c) and _strip_legal_forms(c).upper() not in GENERIC_ALIAS_STOPWORDS
+            ]
+            # Se il primo pezzo è una singola parola contenuta nel secondo (es. 'DAMAS' vs 'DAMAS IMPIANTI'), metti per primo quello specifico
+            if (
+                len(cleaned_chunks) >= 2
+                and len(cleaned_chunks[0].split()) == 1
+                and cleaned_chunks[0].upper() in cleaned_chunks[1].upper().split()
+            ):
+                cleaned_chunks = [cleaned_chunks[1], cleaned_chunks[0]] + cleaned_chunks[2:]
+            for c in cleaned_chunks:
+                add_alias(c)
+        else:
+            add_alias(base)
+
+        for p in paren_items:
+            add_alias(p)
+
+    for dom_var in humanize_domain_stem(corporate_domain):
+        add_alias(dom_var)
+
+    return aliases[:4]
+
+
+def parse_city_components(raw_city: str) -> Tuple[str, str]:
+    """
+    Separa il comune dal capoluogo di provincia accodato (es. 'GUIDONIA MONTICELLO ROMA' -> ('GUIDONIA MONTICELLO', 'ROMA'))
+    senza mai forzare virgolette esatte che rompono Google Search in presenza di refusi.
+    """
+    if not raw_city:
+        return "", ""
+    c = re.sub(r"\([^)]*\)", " ", str(raw_city))
+    c = re.split(r"\bE\s+ALTRE\s+SEDI\b|\bE\b|/|,", c, maxsplit=1, flags=re.IGNORECASE)[0]
+    tokens = [t for t in c.strip().split() if t]
+    if len(tokens) >= 2 and re.fullmatch(r"[A-Za-z]{2}", tokens[-1]):
+        tokens = tokens[:-1]
+    if not tokens:
+        return "", ""
+    if len(tokens) == 1:
+        only = "Brescia" if tokens[0].lower() == "bresca" else tokens[0]
+        return only, only
+
+    last_two = " ".join(tokens[-2:]).lower()
+    last_one = tokens[-1].lower()
+    if len(tokens) >= 3 and last_two in ITALIAN_PROVINCES:
+        return " ".join(tokens[:-2]), " ".join(tokens[-2:])
+    if len(tokens) >= 2 and last_one in ITALIAN_PROVINCES:
+        prov = "Brescia" if last_one == "bresca" else tokens[-1]
+        return " ".join(tokens[:-1]), prov
+    return " ".join(tokens), tokens[-1]
 
 
 def clean_city_for_query(raw_city: str) -> str:
-    """Pulisce stringhe composte tipo 'TERRANOVA BRACCIOLINI AREZZO AR' o 'RIMINI E ALTRE SEDI'."""
-    if not raw_city:
-        return ""
-    city = re.sub(r"\([^)]*\)", " ", raw_city)
-    city = re.split(r"\bE\s+ALTRE\s+SEDI\b|\bE\b|/|,", city, maxsplit=1, flags=re.IGNORECASE)[0]
-    tokens = city.strip().split()
-    if len(tokens) >= 2 and re.fullmatch(r"[A-Za-z]{2}", tokens[-1]):
-        tokens = tokens[:-1]
-    return " ".join(tokens).strip()
+    comune, prov = parse_city_components(raw_city)
+    if comune and prov and comune.lower() != prov.lower():
+        return f"{comune} {prov}"
+    return comune or prov
 
 
 def is_italian_piva(digits: str) -> bool:
-    """Checksum matematico ufficiale Agenzia delle Entrate per Partita IVA a 11 cifre."""
+    """Checksum matematico ufficiale Agenzia delle Entrate per Partita IVA italiana a 11 cifre."""
     if not re.fullmatch(r"\d{11}", digits) or digits == "00000000000":
         return False
     prov = int(digits[7:10])
@@ -248,10 +429,24 @@ def normalize_italian_phone(raw_phone: str) -> Optional[str]:
     return f"+39 {digits}"
 
 
+def is_portal_or_social_host(host: str) -> bool:
+    h = (host or "").lower().split(":")[0].strip(".")
+    if not h:
+        return True
+    if DIRECTORY_HOST_REGEX.search(h):
+        return True
+    return any(h == p.strip(".") or h.endswith("." + p.strip(".")) or p in h for p in PORTAL_OR_SOCIAL_DOMAINS)
+
+
+def is_portal_or_social_url(url: str) -> bool:
+    if not url:
+        return True
+    return is_portal_or_social_host(urlparse(url).netloc or "")
+
+
 def sanitize_and_classify_url(raw_url: str) -> Tuple[Optional[str], bool, Optional[str]]:
     """
-    Corregge refusi URL (ttps://, http://ttps://, virgole nei domini, testo misto)
-    e identifica celle vuote / 'non trovato' / social / portali.
+    Corregge refusi URL e identifica celle vuote / 'non trovato' / social / portali / directory.
     Restituisce: (clean_url_o_None, richiede_serper, telefono_recuperato_da_col_B).
     """
     if not raw_url or not str(raw_url).strip():
@@ -293,7 +488,7 @@ def sanitize_and_classify_url(raw_url: str) -> Tuple[Optional[str], bool, Option
         tld = host.rsplit(".", 1)[-1] if "." in host else ""
         if not host or "." not in host or not re.fullmatch(r"[a-z]{2,18}", tld):
             return None, True, None
-        if any(host == p.strip(".") or host.endswith("." + p.strip(".")) or p in host for p in PORTAL_OR_SOCIAL_DOMAINS):
+        if is_portal_or_social_host(host):
             return None, True, None
         path = parsed.path if parsed.path else "/"
         return f"{parsed.scheme.lower()}://{host}{path}", False, None
@@ -301,17 +496,15 @@ def sanitize_and_classify_url(raw_url: str) -> Tuple[Optional[str], bool, Option
         return None, True, None
 
 
-def is_portal_or_social_url(url: str) -> bool:
-    if not url:
-        return True
-    host = (urlparse(url).netloc or "").lower().split(":")[0]
-    return any(host == p.strip(".") or host.endswith("." + p.strip(".")) or p in host for p in PORTAL_OR_SOCIAL_DOMAINS)
-
-
 def extract_corporate_domain(url_or_host: str, verified_company_email: Optional[str] = None) -> str:
     if verified_company_email and "@" in verified_company_email:
         mail_dom = verified_company_email.split("@", 1)[1].lower().strip()
-        if mail_dom and mail_dom not in PERSONAL_EMAIL_DOMAINS and not any(p in mail_dom for p in PEC_FRAGMENTS):
+        if (
+            mail_dom
+            and mail_dom not in PERSONAL_EMAIL_DOMAINS
+            and not any(p in mail_dom for p in PEC_FRAGMENTS)
+            and not is_portal_or_social_host(mail_dom)
+        ):
             return mail_dom
     if not url_or_host:
         return ""
@@ -321,7 +514,7 @@ def extract_corporate_domain(url_or_host: str, verified_company_email: Optional[
     while len(parts) > 2 and parts[0] in TECHNICAL_SUBDOMAINS:
         parts.pop(0)
     domain = ".".join(parts)
-    if domain in PERSONAL_EMAIL_DOMAINS or any(p in domain for p in PORTAL_OR_SOCIAL_DOMAINS):
+    if domain in PERSONAL_EMAIL_DOMAINS or is_portal_or_social_host(domain):
         return ""
     return domain
 
@@ -335,6 +528,8 @@ def is_valid_corporate_email(email: str) -> bool:
     local, dom = e.split("@", 1)
     if len(local) < 2 or dom in PERSONAL_EMAIL_DOMAINS:
         return False
+    if is_portal_or_social_host(dom):
+        return False
     if any(p in e for p in PEC_FRAGMENTS):
         return False
     if any(f in e for f in FAKE_EMAIL_FRAGMENTS):
@@ -342,26 +537,65 @@ def is_valid_corporate_email(email: str) -> bool:
     return True
 
 
+def is_generic_role_email(email: str) -> bool:
+    if not email or "@" not in email:
+        return False
+    local = email.split("@", 1)[0].lower().strip()
+    if local in ROLE_LOCAL_PARTS:
+        return True
+    return any(
+        local.startswith(pref)
+        for pref in ("info", "commercial", "vendit", "amm", "segret", "contatt", "ordini", "uff", "clienti", "export", "sales", "hr", "assistenza")
+    )
+
+
+def decode_cfemail(hex_str: str) -> str:
+    """Decodifica gli indirizzi email offuscati da Cloudflare (__cf_email__ / data-cfemail)."""
+    try:
+        r = int(hex_str[:2], 16)
+        return "".join(
+            chr(int(hex_str[i:i + 2], 16) ^ r)
+            for i in range(2, len(hex_str), 2)
+        )
+    except Exception:
+        return ""
+
+
+def extract_all_valid_emails_from_text(raw_text: str) -> Set[str]:
+    if not raw_text:
+        return set()
+    unescaped = html.unescape(raw_text)
+    deobf = re.sub(
+        r"\s*(?:\[at\]|\(at\)|\[chiocciola\]|\(chiocciola\))\s*",
+        "@",
+        unescaped,
+        flags=re.IGNORECASE,
+    )
+    deobf = re.sub(r"\s*(?:\[dot\]|\(dot\)|\[punto\])\s*", ".", deobf, flags=re.IGNORECASE)
+    found: Set[str] = set()
+    for m in re.findall(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,12}", deobf):
+        clean_m = m.lower().strip(".,;:()[]<>\"'")
+        if is_valid_corporate_email(clean_m):
+            found.add(clean_m)
+    return found
+
+
 def strip_accents(text: str) -> str:
     norm = unicodedata.normalize("NFKD", text)
     return "".join(c for c in norm if not unicodedata.combining(c))
 
 
-def build_direct_referente_email(full_name: str, corporate_domain: str) -> str:
-    """Costruisce nome.cognome@dominio_aziendale tutto attaccato senza spazi anche nei doppi nomi."""
-    if not full_name or not corporate_domain:
-        return ""
-    dom = corporate_domain.lower().strip()
-    if dom in PERSONAL_EMAIL_DOMAINS or any(p in dom for p in PEC_FRAGMENTS) or "." not in dom:
-        return ""
-
+def split_italian_person_name(full_name: str) -> Tuple[str, str]:
+    """Separa Nome (anche doppio, tutto attaccato) e Cognome (anche con Di/De/Della/D', tutto attaccato)."""
+    if not full_name:
+        return "", ""
     cleaned = strip_accents(full_name.lower())
     cleaned = re.sub(r"['’`\-]", " ", cleaned)
     cleaned = re.sub(r"[^a-z\s]", " ", cleaned)
-    titles = {"dott", "dottssa", "dr", "ing", "avv", "rag", "geom", "arch", "sig", "sigra", "prof", "cav", "mr", "ms"}
+    titles = {"dott", "dottssa", "dr", "ing", "avv", "rag", "geom", "arch", "sig", "sigra", "prof", "cav", "mr", "ms", "rag"}
     tokens = [t for t in cleaned.split() if t not in titles and (len(t) > 1 or t == "d")]
     if len(tokens) < 2:
-        return ""
+        return "", ""
 
     merged: List[str] = []
     idx = 0
@@ -374,19 +608,137 @@ def build_direct_referente_email(full_name: str, corporate_domain: str) -> str:
             idx += 1
 
     if len(merged) < 2:
-        return ""
+        return "", ""
 
     surname_start = len(merged) - 1
     while surname_start > 1 and merged[surname_start - 1] in SURNAME_PARTICLES:
         surname_start -= 1
 
-    nome = "".join(merged[:surname_start])
-    cognome = "".join(merged[surname_start:])
-    if not nome or not cognome:
-        return ""
+    return "".join(merged[:surname_start]), "".join(merged[surname_start:])
 
-    candidate = f"{nome}.{cognome}@{dom}"
-    return candidate if is_valid_corporate_email(candidate) else ""
+
+_MX_CACHE: Dict[str, bool] = {}
+
+
+def domain_has_mx_or_mail(domain: str) -> bool:
+    """Verifica rapida DNS-over-HTTPS (Google DNS) che il dominio abbia record MX o A attivi."""
+    dom = (domain or "").lower().strip()
+    if not dom or "." not in dom:
+        return False
+    if dom in _MX_CACHE:
+        return _MX_CACHE[dom]
+    try:
+        resp = requests.get(
+            "https://dns.google/resolve",
+            params={"name": dom, "type": "MX"},
+            timeout=4,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            answers = data.get("Answer") or []
+            if answers:
+                _MX_CACHE[dom] = True
+                return True
+            # Se NXDOMAIN (Status == 3), il dominio non esiste proprio
+            if data.get("Status") == 3:
+                _MX_CACHE[dom] = False
+                return False
+    except Exception:
+        pass
+    # Fallback conservativo in caso di timeout DNS temporaneo
+    _MX_CACHE[dom] = True
+    return True
+
+
+def resolve_best_referente_email(
+    full_name: str,
+    corporate_domain: str,
+    observed_emails: Set[str],
+    ai_suggested_email: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Motore a 3 livelli per determinare la miglior Email Referente:
+    1. Match reale verificato tra le email osservate sul sito/web o suggerita dal testo.
+    2. Adattamento automatico allo schema email nominativo usato dall'azienda (es. n.cognome@ vs nome.cognome@).
+    3. Costruzione standard nome.cognome@dominio_aziendale previa verifica DNS MX del dominio.
+    """
+    dom = (corporate_domain or "").lower().strip()
+    if not dom or dom in PERSONAL_EMAIL_DOMAINS or any(p in dom for p in PEC_FRAGMENTS) or is_portal_or_social_host(dom):
+        return None
+
+    nome, cognome = split_italian_person_name(full_name)
+    if not nome or not cognome:
+        return None
+
+    same_dom_emails = {
+        e.lower().strip()
+        for e in observed_emails
+        if is_valid_corporate_email(e) and e.lower().strip().endswith("@" + dom)
+    }
+
+    if ai_suggested_email and "@" in ai_suggested_email:
+        cand_ai = ai_suggested_email.lower().strip()
+        if (
+            is_valid_corporate_email(cand_ai)
+            and cand_ai.endswith("@" + dom)
+            and not is_generic_role_email(cand_ai)
+        ):
+            same_dom_emails.add(cand_ai)
+
+    # Livello 1: Verifica se l'email reale del referente è già apparsa sul sito o su Google
+    direct_candidates = [
+        f"{nome}.{cognome}@{dom}",
+        f"{nome[0]}.{cognome}@{dom}",
+        f"{nome}{cognome}@{dom}",
+        f"{nome[0]}{cognome}@{dom}",
+        f"{cognome}.{nome}@{dom}",
+        f"{cognome}@{dom}",
+        f"{nome}@{dom}",
+        f"{nome}_{cognome}@{dom}",
+        f"{nome}-{cognome}@{dom}",
+    ]
+    for dc in direct_candidates:
+        if dc in same_dom_emails:
+            return dc
+
+    if len(cognome) >= 4:
+        for obs in same_dom_emails:
+            loc = obs.split("@", 1)[0]
+            if not is_generic_role_email(obs) and cognome in loc:
+                rem = loc.replace(cognome, "").strip("._-")
+                if rem in ("", nome, nome[0]):
+                    return obs
+
+    if not domain_has_mx_or_mail(dom):
+        return None
+
+    # Livello 2: Clona lo schema email aziendale osservato su altri dipendenti dello stesso dominio
+    personal_locals = [
+        e.split("@", 1)[0]
+        for e in same_dom_emails
+        if not is_generic_role_email(e)
+    ]
+    for loc in personal_locals:
+        if re.fullmatch(r"[a-z]\.[a-z]{3,}", loc):
+            cand = f"{nome[0]}.{cognome}@{dom}"
+            return cand if is_valid_corporate_email(cand) else None
+        if re.fullmatch(r"[a-z]{2,}\.[a-z]{2,}", loc):
+            cand = f"{nome}.{cognome}@{dom}"
+            return cand if is_valid_corporate_email(cand) else None
+        if re.fullmatch(r"[a-z]_[a-z]{3,}", loc):
+            cand = f"{nome[0]}_{cognome}@{dom}"
+            return cand if is_valid_corporate_email(cand) else None
+        if re.fullmatch(r"[a-z]{2,}_[a-z]{2,}", loc):
+            cand = f"{nome}_{cognome}@{dom}"
+            return cand if is_valid_corporate_email(cand) else None
+
+    # Livello 3: Default nome.cognome@dominio_aziendale tutto attaccato senza spazi
+    default_cand = f"{nome}.{cognome}@{dom}"
+    return default_cand if is_valid_corporate_email(default_cand) else None
+
+
+def build_direct_referente_email(full_name: str, corporate_domain: str) -> str:
+    return resolve_best_referente_email(full_name, corporate_domain, set()) or ""
 
 
 # ==============================================================================
@@ -402,7 +754,7 @@ class SerperClient:
         })
 
     def _post(self, endpoint: str, query: str, num: int = 8) -> Dict[str, Any]:
-        if not self.api_key:
+        if not self.api_key or not query.strip():
             return {}
         try:
             resp = self.session.post(
@@ -425,20 +777,21 @@ class SerperClient:
 
     def discover_official_site_and_phone(
         self, nome_azienda: str, citta: str
-    ) -> Tuple[Optional[str], Optional[str]]:
-        nome_clean = clean_company_name(nome_azienda)
-        citta_clean = clean_city_for_query(citta)
+    ) -> Tuple[Optional[str], Optional[str], Set[str]]:
+        """Cerca il vero dominio ufficiale (escludendo directory/marketplace), telefono e email da snippet."""
+        aliases = extract_company_aliases(nome_azienda, "")
+        primary_name = aliases[0] if aliases else nome_azienda
+        comune, prov = parse_city_components(citta)
+        city_hint = f"{comune} {prov}".strip() if (comune or prov) else ""
 
-        queries = []
-        if citta_clean:
-            queries.append(f'"{nome_azienda}" "{citta_clean}" contatti telefono')
-            if nome_clean.lower() != nome_azienda.lower():
-                queries.append(f'"{nome_clean}" {citta_clean} contatti telefono')
-        else:
-            queries.append(f'"{nome_azienda}" contatti telefono')
+        queries: List[str] = []
+        if city_hint:
+            queries.append(f'"{primary_name}" {city_hint} contatti telefono')
+        queries.append(f'"{nome_azienda}" contatti telefono')
 
         found_url: Optional[str] = None
         found_phone: Optional[str] = None
+        snippet_emails: Set[str] = set()
 
         for q in queries:
             data = self.search(q, num=8)
@@ -450,7 +803,7 @@ class SerperClient:
                 found_phone = normalize_italian_phone(str(kg["phoneNumber"]))
             if not found_url and kg.get("website"):
                 u, bad, _ = sanitize_and_classify_url(str(kg["website"]))
-                if u and not bad:
+                if u and not bad and not is_portal_or_social_url(u):
                     found_url = u
 
             for place in data.get("places") or []:
@@ -458,12 +811,13 @@ class SerperClient:
                     found_phone = normalize_italian_phone(str(place["phoneNumber"]))
                 if not found_url and place.get("website"):
                     u, bad, _ = sanitize_and_classify_url(str(place["website"]))
-                    if u and not bad:
+                    if u and not bad and not is_portal_or_social_url(u):
                         found_url = u
 
             for item in data.get("organic") or []:
                 link = item.get("link") or ""
                 snippet = item.get("snippet") or ""
+                snippet_emails.update(extract_all_valid_emails_from_text(snippet))
                 if not found_url:
                     u, bad, _ = sanitize_and_classify_url(link)
                     if u and not bad and not is_portal_or_social_url(u):
@@ -475,25 +829,24 @@ class SerperClient:
             if found_url:
                 break
 
-        # Fallback su Google Maps API di Serper se manca ancora sito o telefono
         if not found_url or not found_phone:
-            maps_q = f"{nome_clean or nome_azienda} {citta_clean}".strip()
+            maps_q = f"{primary_name} {prov or comune}".strip()
             maps_data = self.maps(maps_q)
             for place in maps_data.get("places") or []:
                 if not found_phone and place.get("phoneNumber"):
                     found_phone = normalize_italian_phone(str(place["phoneNumber"]))
                 if not found_url and place.get("website"):
                     u, bad, _ = sanitize_and_classify_url(str(place["website"]))
-                    if u and not bad:
+                    if u and not bad and not is_portal_or_social_url(u):
                         found_url = u
                 if found_url and found_phone:
                     break
 
-        return found_url, found_phone
+        return found_url, found_phone, snippet_emails
 
 
 # ==============================================================================
-# SCRAPER WEB SICURO (HOMEPAGE, /CONTATTI, /PRIVACY-POLICY)
+# SCRAPER WEB PROFONDO (HOME, CONTATTI, CHI SIAMO/TEAM, PRIVACY/IUBENDA, CLOUDFLARE)
 # ==============================================================================
 def safe_fetch_html(session: requests.Session, url: str) -> Tuple[str, str]:
     if not url or re.search(r"\.(pdf|zip|rar|jpg|jpeg|png|gif|mp4|mp3|doc|docx|xls|xlsx)(\?|$)", url, re.I):
@@ -525,10 +878,10 @@ def safe_fetch_html(session: requests.Session, url: str) -> Tuple[str, str]:
                 raw_bytes = b"".join(chunks)
                 enc = resp.encoding or "utf-8"
                 try:
-                    html = raw_bytes.decode(enc, errors="replace")
+                    html_str = raw_bytes.decode(enc, errors="replace")
                 except LookupError:
-                    html = raw_bytes.decode("utf-8", errors="replace")
-                return html, resp.url
+                    html_str = raw_bytes.decode("utf-8", errors="replace")
+                return html_str, resp.url
         except requests.exceptions.SSLError:
             if not verify_ssl:
                 return "", url
@@ -574,23 +927,79 @@ def rank_corporate_emails(emails: Set[str], site_domain: str) -> Optional[str]:
 
     preferred_prefixes = (
         "info@", "commerciale@", "vendite@", "sales@",
-        "contatti@", "segreteria@", "amministrazione@", "ufficio@",
+        "contatti@", "segreteria@", "amministrazione@", "ufficio@", "ordini@",
     )
 
-    def score(email: str) -> Tuple[int, int, int]:
+    def score(email: str) -> Tuple[int, int, int, int]:
         _, dom = email.split("@", 1)
         same_dom = 1 if (site_domain and (dom == site_domain or dom.endswith("." + site_domain))) else 0
         pref = 1 if any(email.startswith(p) for p in preferred_prefixes) else 0
-        return (same_dom, pref, -len(email))
+        is_role = 1 if is_generic_role_email(email) else 0
+        return (same_dom, pref, is_role, -len(email))
 
     valid.sort(key=score, reverse=True)
     return valid[0]
 
 
-def scrape_site_contacts_and_legal(base_url: str) -> Dict[str, Optional[str]]:
-    result: Dict[str, Optional[str]] = {
+def _extract_jsonld_people_and_contacts(soup: BeautifulSoup) -> Tuple[List[str], Set[str], List[str]]:
+    """Estrae founder, employee, member, email e telephone dai blocchi JSON-LD schema.org."""
+    excerpts: List[str] = []
+    emails: Set[str] = set()
+    phones: List[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for key in ("email",):
+                val = node.get(key)
+                if isinstance(val, str):
+                    emails.update(extract_all_valid_emails_from_text(val))
+            for key in ("telephone",):
+                val = node.get(key)
+                if isinstance(val, str):
+                    p = normalize_italian_phone(val)
+                    if p:
+                        phones.append(p)
+            for role_key in ("founder", "founders", "employee", "employees", "member", "author", "legalName"):
+                val = node.get(role_key)
+                if isinstance(val, str) and len(val.strip()) >= 3:
+                    excerpts.append(f"{role_key}: {val.strip()[:120]}")
+                elif isinstance(val, dict) and val.get("name"):
+                    job = val.get("jobTitle") or role_key
+                    excerpts.append(f"{val.get('name')} ({job})")
+                elif isinstance(val, list):
+                    for sub in val:
+                        if isinstance(sub, dict) and sub.get("name"):
+                            job = sub.get("jobTitle") or role_key
+                            excerpts.append(f"{sub.get('name')} ({job})")
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    for script in soup.find_all("script", type=re.compile(r"ld\+json", re.I)):
+        raw = script.string or script.get_text() or ""
+        if not raw.strip():
+            continue
+        try:
+            walk(json.loads(raw))
+        except Exception:
+            continue
+    return excerpts[:5], emails, phones
+
+
+def scrape_site_contacts_and_legal(base_url: str) -> Dict[str, Any]:
+    """
+    Visita Homepage, Contatti, Chi Siamo/Team e Privacy/Iubenda estraendo:
+    - Email Azienda generica
+    - Tutte le email aziendali osservate (incluse Cloudflare data-cfemail) per inferenza pattern
+    - Telefono Outbound normalizzato
+    - Estratti ricchi su Titolare / Amministratore / Team Commerciale
+    """
+    result: Dict[str, Any] = {
         "final_url": base_url,
         "email_azienda": None,
+        "all_emails": set(),
         "phone": None,
         "page_title": None,
         "legal_excerpt": "",
@@ -608,9 +1017,11 @@ def scrape_site_contacts_and_legal(base_url: str) -> Dict[str, Optional[str]]:
         result["final_url"] = f"{parsed_final.scheme}://{parsed_final.netloc}/"
     site_root = result["final_url"] or base_url
     site_domain = extract_corporate_domain(site_root)
+    site_netloc = urlparse(site_root).netloc.lower()
 
-    discovered_contact_urls: List[str] = []
-    discovered_privacy_urls: List[str] = []
+    contact_urls: List[str] = []
+    about_team_urls: List[str] = []
+    privacy_urls: List[str] = []
 
     soup_home = BeautifulSoup(home_html, "html.parser")
     if soup_home.title and soup_home.title.string:
@@ -618,26 +1029,38 @@ def scrape_site_contacts_and_legal(base_url: str) -> Dict[str, Optional[str]]:
 
     for a in soup_home.find_all("a", href=True):
         href = a["href"].strip()
-        full_u = urljoin(site_root, href)
-        if urlparse(full_u).netloc.lower() != urlparse(site_root).netloc.lower():
+        if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
+        full_u = urljoin(site_root, href)
+        u_netloc = urlparse(full_u).netloc.lower()
         low_h = (href + " " + a.get_text(" ", strip=True)).lower()
-        if any(k in low_h for k in ("contatt", "contact", "sede", "dove-siamo")) and full_u not in discovered_contact_urls:
-            discovered_contact_urls.append(full_u)
-        elif any(k in low_h for k in ("privacy", "note-legali", "legal", "chi-siamo", "company")) and full_u not in discovered_privacy_urls:
-            discovered_privacy_urls.append(full_u)
+
+        # Cattura anche privacy policy Iubenda ospitate esternamente ma linkate nel footer aziendale
+        if "iubenda.com/privacy-policy/" in full_u.lower() and full_u not in privacy_urls:
+            privacy_urls.append(full_u)
+            continue
+
+        if u_netloc != site_netloc:
+            continue
+
+        if any(k in low_h for k in ("contatt", "contact", "sede", "dove-siamo")) and full_u not in contact_urls:
+            contact_urls.append(full_u)
+        elif any(k in low_h for k in ("team", "chi-siamo", "chisiamo", "about", "azienda", "company", "management", "persone", "staff", "organigramma")) and full_u not in about_team_urls:
+            about_team_urls.append(full_u)
+        elif any(k in low_h for k in ("privacy", "note-legali", "legal", "impressum", "dati-societari")) and full_u not in privacy_urls:
+            privacy_urls.append(full_u)
 
     pages_to_scan = [(site_root, home_html)]
-    target_subpages: List[str] = [
-        urljoin(site_root, "/contatti"),
-        urljoin(site_root, "/privacy-policy"),
-    ]
-    for u in discovered_contact_urls[:1] + discovered_privacy_urls[:1]:
-        if u not in target_subpages:
-            target_subpages.insert(0, u)
+    candidate_subpages: List[str] = []
+    candidate_subpages.extend(contact_urls[:1] or [urljoin(site_root, "/contatti")])
+    candidate_subpages.extend(about_team_urls[:2] or [urljoin(site_root, "/chi-siamo")])
+    candidate_subpages.extend(privacy_urls[:1] or [urljoin(site_root, "/privacy-policy")])
+    for fallback_p in (urljoin(site_root, "/contatti"), urljoin(site_root, "/privacy-policy")):
+        if fallback_p not in candidate_subpages:
+            candidate_subpages.append(fallback_p)
 
     visited = {site_root.rstrip("/")}
-    for sub_u in target_subpages[:4]:
+    for sub_u in candidate_subpages[:5]:
         norm_u = sub_u.rstrip("/")
         if norm_u in visited:
             continue
@@ -649,53 +1072,82 @@ def scrape_site_contacts_and_legal(base_url: str) -> Dict[str, Optional[str]]:
     emails_found: Set[str] = set()
     tel_href_candidates: List[str] = []
     text_phone_candidates: List[str] = []
-    legal_lines: List[str] = []
+    governance_snippets: List[str] = []
 
-    email_re = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,12}")
-    legal_kw_re = re.compile(
-        r"(legale\s+rappresentante|amministratore|titolare\s+del\s+trattamento|presidente|ceo|direttore\s+commerciale)",
+    gov_kw_re = re.compile(
+        r"(direttore\s+commerciale|responsabile\s+commerciale|responsabile\s+vendite|"
+        r"sales\s+manager|sales\s+director|export\s+manager|hr\s+manager|risorse\s+umane|"
+        r"legale\s+rappresentante|amministratore\s+unico|amministratore\s+delegato|"
+        r"amministratore|titolare\s+del\s+trattamento|presidente|ceo|fondatore|founder|socio)",
         re.IGNORECASE,
     )
 
-    for _, html in pages_to_scan:
-        soup = BeautifulSoup(html, "html.parser")
-        for tag in soup(["script", "style", "noscript", "svg"]):
-            tag.decompose()
+    for page_u, html_doc in pages_to_scan:
+        is_external_iubenda = "iubenda.com" in page_u.lower()
+        soup = BeautifulSoup(html_doc, "html.parser")
+
+        j_excerpts, j_emails, j_phones = _extract_jsonld_people_and_contacts(soup)
+        for je in j_excerpts:
+            if je not in governance_snippets:
+                governance_snippets.append(je)
+        if not is_external_iubenda:
+            emails_found.update(j_emails)
+            for jp in j_phones:
+                if jp not in tel_href_candidates:
+                    tel_href_candidates.append(jp)
+
+        # Decodifica Cloudflare Email Protection (__cf_email__ / data-cfemail)
+        for cf_tag in soup.find_all(attrs={"data-cfemail": True}):
+            decoded = decode_cfemail(str(cf_tag.get("data-cfemail") or ""))
+            if is_valid_corporate_email(decoded):
+                emails_found.add(decoded.lower())
 
         for a in soup.find_all("a", href=True):
             href = a["href"].strip()
-            if href.lower().startswith("mailto:"):
-                raw_m = href[7:].split("?", 1)[0].strip()
+            if "/cdn-cgi/l/email-protection#" in href:
+                cf_hex = href.split("#", 1)[1].strip()
+                decoded = decode_cfemail(cf_hex)
+                if is_valid_corporate_email(decoded):
+                    emails_found.add(decoded.lower())
+            elif href.lower().startswith("mailto:"):
+                raw_m = html.unescape(href[7:].split("?", 1)[0]).strip()
                 if is_valid_corporate_email(raw_m):
                     emails_found.add(raw_m.lower())
-            elif href.lower().startswith("tel:"):
+            elif href.lower().startswith("tel:") and not is_external_iubenda:
                 norm_p = normalize_italian_phone(href[4:])
                 if norm_p and norm_p not in tel_href_candidates:
                     tel_href_candidates.append(norm_p)
 
+        for tag in soup(["script", "style", "noscript", "svg"]):
+            tag.decompose()
+
         visible_text = soup.get_text("\n", strip=True)
-        deobfuscated = re.sub(r"\s*\[at\]\s*|\s*\(at\)\s*", "@", visible_text, flags=re.IGNORECASE)
-        for m in email_re.findall(deobfuscated):
-            if is_valid_corporate_email(m):
-                emails_found.add(m.lower())
+        emails_found.update(extract_all_valid_emails_from_text(visible_text))
 
-        p_cand = extract_best_phone_from_text(visible_text)
-        if p_cand and p_cand not in text_phone_candidates:
-            text_phone_candidates.append(p_cand)
+        if not is_external_iubenda:
+            p_cand = extract_best_phone_from_text(visible_text)
+            if p_cand and p_cand not in text_phone_candidates:
+                text_phone_candidates.append(p_cand)
 
-        for line in visible_text.splitlines():
-            line_s = line.strip()
-            if 15 <= len(line_s) <= 260 and legal_kw_re.search(line_s):
-                if line_s not in legal_lines:
-                    legal_lines.append(line_s)
+        # Estrae finestre di contesto fino a 450 caratteri intorno alle keyword di ruolo/governance
+        flat_text = re.sub(r"\s+", " ", visible_text)
+        for m in gov_kw_re.finditer(flat_text):
+            start = max(0, m.start() - 120)
+            end = min(len(flat_text), m.end() + 280)
+            win = flat_text[start:end].strip()
+            if len(win) >= 20 and win not in governance_snippets:
+                governance_snippets.append(win)
+                if len(governance_snippets) >= 8:
+                    break
 
+    result["all_emails"] = emails_found
     result["email_azienda"] = rank_corporate_emails(emails_found, site_domain)
     result["phone"] = (
         tel_href_candidates[0]
         if tel_href_candidates
         else (text_phone_candidates[0] if text_phone_candidates else None)
     )
-    result["legal_excerpt"] = " | ".join(legal_lines[:5])[:700]
+    result["legal_excerpt"] = " | ".join(governance_snippets[:6])[:1200]
     return result
 
 
@@ -783,7 +1235,7 @@ class GeminiFlashPool:
 
             gen_config: Dict[str, Any] = {
                 "temperature": 0.1,
-                "maxOutputTokens": 120,
+                "maxOutputTokens": 140,
                 "thinkingConfig": {"thinkingBudget": 0},
             }
             payload = {
@@ -801,7 +1253,6 @@ class GeminiFlashPool:
                         if text:
                             return text
                 elif resp.status_code == 400:
-                    # Fallback per modelli flash legacy che non supportano thinkingConfig
                     payload["generationConfig"].pop("thinkingConfig", None)
                     resp2 = self.session.post(url, json=payload, timeout=18)
                     if resp2.status_code == 200:
@@ -822,109 +1273,166 @@ class GeminiFlashPool:
 
 
 # ==============================================================================
-# RICERCA REFERENTE DECISION MAKER (1 SOLA CHIAMATA GEMINI PER CONTATTO)
+# RICERCA DECISION MAKER POTENZIATA (TRIPLA SERPER + 1 SOLA CHIAMATA GEMINI)
 # ==============================================================================
-def find_decision_maker(
+def find_decision_maker_and_enrich(
     serper: SerperClient,
     gemini: GeminiFlashPool,
     nome_azienda: str,
     corporate_domain: str,
     citta: str,
     legal_excerpt: str,
-) -> Tuple[bool, Optional[str], Optional[str]]:
-    nome_pulito = clean_company_name(nome_azienda)
-    citta_pulita = clean_city_for_query(citta)
+    observed_emails: Set[str],
+) -> Tuple[bool, Optional[str], Optional[str], Set[str], Optional[str]]:
+    """
+    Esegue ricerche mirate LinkedIn + Camerali/Web + Footprint '@dominio', poi 1 sola chiamata Gemini.
+    Restituisce: (is_fuori_target_ai, referente_display, email_referente, tutte_email_osservate, extra_phone).
+    """
+    aliases = extract_company_aliases(nome_azienda, corporate_domain)
+    primary_name = aliases[0] if aliases else clean_company_name(nome_azienda)
+    comune, prov = parse_city_components(citta)
+    # Località MAI tra virgolette esatte così eventuali refusi nei comuni non azzerano Google
+    safe_loc = prov if prov else comune
 
-    dom_clause = f' OR "{corporate_domain}"' if corporate_domain else ""
-    city_clause = f' "{citta_pulita}"' if citta_pulita else ""
+    alias_terms = [f'"{a}"' for a in aliases[:3] if len(a) >= 3]
+    if corporate_domain:
+        alias_terms.append(f'"{corporate_domain}"')
+    company_or_clause = "(" + " OR ".join(dict.fromkeys(alias_terms)) + ")" if alias_terms else f'"{primary_name}"'
 
-    q_linkedin = (
-        f'site:linkedin.com/in ("{nome_pulito}"{dom_clause}){city_clause} '
-        f'("Direttore Commerciale" OR "Responsabile Vendite" OR "Sales" OR "Export" '
-        f'OR "HR" OR "Risorse Umane" OR "Titolare" OR "CEO" OR "Amministratore" OR "Presidente")'
+    # Per nomi molto corti/ambigui (es. ARCHIMEDE, SCAR, DIA) aggiungiamo la provincia non quotata su LinkedIn
+    is_short_ambiguous = len(primary_name) <= 9 and len(primary_name.split()) == 1
+    li_loc_clause = f" {safe_loc}" if (is_short_ambiguous and safe_loc) else ""
+
+    # 1. Query LinkedIn prioritaria (Commerciale / Sales / Export / HR / Vertice)
+    q_li_roles = (
+        f"site:linkedin.com/in {company_or_clause}{li_loc_clause} "
+        f'("Direttore Commerciale" OR "Responsabile Commerciale" OR "Responsabile Vendite" '
+        f'OR "Sales" OR "Export" OR "HR" OR "Risorse Umane" '
+        f'OR "CEO" OR "Titolare" OR "Amministratore" OR "Presidente" OR "Founder" OR "Socio" OR "Owner")'
     )
-    li_organic = (serper.search(q_linkedin, num=6).get("organic")) or []
-    if not li_organic and nome_pulito:
-        li_organic = (serper.search(f'site:linkedin.com/in "{nome_pulito}" {citta_pulita}'.strip(), num=6).get("organic")) or []
+    li_organic = (serper.search(q_li_roles, num=8).get("organic")) or []
 
-    q_web = (
-        f'("{nome_pulito}"{dom_clause}){city_clause} '
-        f'("Amministratore" OR "Legale Rappresentante" OR "Titolare" OR "CEO" '
-        f'OR "Direttore Commerciale" OR "Responsabile Vendite" OR "Presidente")'
-    )
-    web_organic = (serper.search(q_web, num=6).get("organic")) or []
+    # Fallback LinkedIn largo se l'azienda è piccola e i profili non elencano job title standard
+    if len(li_organic) < 2 and primary_name:
+        q_li_broad = f"site:linkedin.com/in {company_or_clause} {safe_loc}".strip()
+        for item in (serper.search(q_li_broad, num=6).get("organic")) or []:
+            if item.get("link") not in {x.get("link") for x in li_organic}:
+                li_organic.append(item)
 
+    # 2. Query Web / Camerali / Visure pubbliche (UfficioCamerale, RegistroAziende, Stampa, Associazioni)
+    q_web_gov = (
+        f"{company_or_clause} {safe_loc} "
+        f'("Amministratore Unico" OR "Amministratore Delegato" OR "Legale Rappresentante" '
+        f'OR "Titolare" OR "Direttore Commerciale" OR "Responsabile Commerciale" OR "Presidente" OR "Socio")'
+    ).strip()
+    web_organic = (serper.search(q_web_gov, num=8).get("organic")) or []
+
+    # 3. Query Footprint Email sul dominio aziendale ('@dominio.it') per intercettare email dirette reali e formato
+    dom_organic: List[Dict[str, Any]] = []
+    if corporate_domain:
+        q_dom_mail = f'"@{corporate_domain}" OR ("{corporate_domain}" ("direttore" OR "commerciale" OR "amministratore" OR "titolare"))'
+        dom_organic = (serper.search(q_dom_mail, num=6).get("organic")) or []
+
+    all_observed = set(observed_emails)
+    extra_phone: Optional[str] = None
     snippets: List[str] = []
-    for item in li_organic[:6]:
-        snippets.append(f"[LINKEDIN] {item.get('title', '')} — {item.get('snippet', '')}")
-    for item in web_organic[:6]:
-        snippets.append(f"[WEB] {item.get('title', '')} ({item.get('link', '')}) — {item.get('snippet', '')}")
+
+    owner_in_name = extract_owner_from_company_name(nome_azienda)
+    if owner_in_name:
+        snippets.append(f"[RAGIONE SOCIALE UFFICIALE] Socio Accomandatario / Titolare indicato nella denominazione: {owner_in_name}")
+
+    for item in li_organic[:8]:
+        txt = f"{item.get('title', '')} — {item.get('snippet', '')}"
+        snippets.append(f"[LINKEDIN] {txt}")
+        all_observed.update(extract_all_valid_emails_from_text(txt))
+
+    seen_links: Set[str] = set()
+    for item in (web_organic[:7] + dom_organic[:5]):
+        lk = item.get("link") or ""
+        if lk in seen_links:
+            continue
+        seen_links.add(lk)
+        snip = item.get("snippet") or ""
+        txt = f"{item.get('title', '')} ({lk}) — {snip}"
+        snippets.append(f"[WEB/CAMERALE] {txt}")
+        all_observed.update(extract_all_valid_emails_from_text(snip))
+        if not extra_phone and snip:
+            extra_phone = extract_best_phone_from_text(snip)
+
     if legal_excerpt:
-        snippets.append(f"[SITO UFFICIALE / NOTE LEGALI] {legal_excerpt}")
+        snippets.append(f"[SITO UFFICIALE / PRIVACY / TEAM] {legal_excerpt}")
+
+    same_dom_emails = sorted(
+        e for e in all_observed
+        if corporate_domain and e.endswith("@" + corporate_domain.lower())
+    )
+    if same_dom_emails:
+        snippets.append(f"[EMAIL REALI TROVATE SUL DOMINIO @{corporate_domain}] {', '.join(same_dom_emails[:10])}")
 
     if not snippets:
-        return False, None, None
+        return False, None, None, all_observed, extra_phone
 
-    context_block = "\n".join(snippets)[:4500]
-    prompt = f"""Sei un analista B2B italiano rigoroso. Analizza i seguenti risultati per l'azienda:
-- Ragione Sociale: {nome_azienda} (Nome pulito: {nome_pulito})
-- Dominio ufficiale: {corporate_domain or 'N/D'}
-- Città/Sede: {citta or 'N/D'}
+    context_block = "\n".join(snippets)[:5500]
+    prompt = f"""Sei un analista B2B italiano esperto in ricerca Decision Maker di PMI italiane.
+Dati azienda target:
+- Ragione Sociale CRM: {nome_azienda}
+- Alias / Brand / Dominio: {', '.join(aliases)} | Dominio: {corporate_domain or 'N/D'}
+- Località / Provincia: {citta or 'N/D'}
 
-CONTESTO DI RICERCA:
+FONTI RACCOLTE (LinkedIn, Dati Camerali pubblici, Sito Ufficiale, Email sul dominio):
 {context_block}
 
-ISTRUZIONI TASSATIVE:
-1. Se dal contesto emerge chiaramente che l'azienda è una multinazionale/grande gruppo quotato, agenzia immobiliare, compagnia/agenzia assicurativa, utility luce/gas/telefonia, agenzia per il lavoro/interinale o network marketing porta a porta, rispondi ESATTAMENTE:
-FUORI_TARGET | NESSUNO | NESSUNA
-2. Altrimenti individua UN SOLO referente reale appartenente con certezza a QUESTA azienda (verifica corrispondenza di nome azienda, dominio e città per evitare omonimi), seguendo questa priorità:
-   Priorità 1: Direttore Commerciale / Responsabile Vendite / Sales Director / Sales Manager / Export Manager
-   Priorità 2: HR Manager / Responsabile Risorse Umane
-   Priorità 3: Titolare / Amministratore Delegato / Amministratore Unico / Legale Rappresentante / CEO / Presidente
-3. ESCLUDI TASSATIVAMENTE: Area Manager, Capo Area, District Manager, Regional Manager, Agenti, Store Manager.
-4. NON inventare mai nomi. Se nessun referente reale e verificabile emerge dal contesto, rispondi:
-NESSUNO | NESSUNO | NESSUNA
-5. Rispondi su UNA SOLA RIGA nel formato esatto:
-NOME COGNOME | RUOLO | EMAIL_DIRETTA_SE_PRESENTE_NEL_TESTO_O_NESSUNA"""
+REGOLE TASSATIVE:
+1. CONTROLLO FUORI TARGET: rispondi `FUORI_TARGET | NESSUNO | NESSUNA` SOLO se questa specifica azienda è con certezza una grande multinazionale quotata, un'agenzia immobiliare, una compagnia/agenzia assicurativa, una utility nazionale luce/gas/telefonia, un'agenzia per il lavoro/interinale o network marketing porta a porta.
+   ATTENZIONE: aziende manifatturiere, alimentari, distillerie/beverage, farmaceutiche/cosmetiche, trasporti/logistica, impiantistica, vetrerie, stampa, edilizia, informatica e commercio all'ingrosso B2B SONO SEMPRE IN TARGET!
+2. SCELTA DEL REFERENTE: individua UN SOLO referente reale (Nome E Cognome completi, mai solo iniziale puntata) appartenente a QUESTA azienda (verifica coerenza con alias/dominio/provincia per escludere omonimi), seguendo rigorosamente questa priorità:
+   - Priorità 1: Direttore Commerciale / Responsabile Commerciale / Responsabile Vendite / Sales Director / Sales Manager / Export Manager
+   - Priorità 2: HR Manager / Responsabile Risorse Umane
+   - Priorità 3: Titolare / Amministratore Unico / Amministratore Delegato / Legale Rappresentante / Presidente / CEO / Socio Accomandatario / Founder
+   (I dati di Amministratore Unico / Legale Rappresentante / Socio riportati nei registri camerali o nella Privacy Policy del sito sono fonti valide e attendibili per la Priorità 3 quando mancano Priorità 1 e 2).
+3. ESCLUDI TASSATIVAMENTE: Area Manager, Capo Area, District Manager, Regional Manager, Agenti di commercio, Store Manager.
+4. NON inventare mai nomi: se nelle fonti sopra non compare alcun Nome e Cognome riconducibile con sicurezza all'azienda, rispondi `NESSUNO | NESSUNO | NESSUNA`.
+5. Se nelle fonti compare già un'email diretta personale di quel referente sul dominio aziendale, indicala nel terzo campo, altrimenti scrivi `NESSUNA`.
+
+Rispondi su UNA SOLA RIGA nel formato esatto:
+NOME COGNOME | RUOLO | EMAIL_DIRETTA_REALE_O_NESSUNA"""
 
     raw_reply = gemini.generate_single_decision_maker(prompt)
     first_line = raw_reply.splitlines()[0].strip()
     parts = [p.strip() for p in first_line.split("|")]
     if len(parts) < 2:
-        return False, None, None
+        return False, None, None, all_observed, extra_phone
 
-    nome_ref = parts[0]
-    ruolo_ref = parts[1]
-    email_from_ai = parts[2] if len(parts) >= 3 else "NESSUNA"
+    nome_ref = parts[0].strip(" *\"'")
+    ruolo_ref = parts[1].strip(" *\"'")
+    email_from_ai = parts[2].strip(" *\"'") if len(parts) >= 3 else "NESSUNA"
 
     if "FUORI_TARGET" in nome_ref.upper() or "FUORI TARGET" in nome_ref.upper():
-        return True, None, None
+        return True, None, None, all_observed, extra_phone
 
     if nome_ref.upper() in ("NESSUNO", "NONE", "N/A", "ND", "") or len(nome_ref.split()) < 2:
-        return False, None, None
+        return False, None, None, all_observed, extra_phone
+
+    # Scarta nomi con iniziale puntata (es. "M. Rossi") da cui non si può costruire nome.cognome affidabile
+    first_tok = re.sub(r"[^A-Za-zÀ-ÿ]", "", nome_ref.split()[0])
+    if len(first_tok) < 2:
+        return False, None, None, all_observed, extra_phone
 
     if any(excl in ruolo_ref.lower() for excl in EXCLUDED_ROLE_KEYWORDS):
-        return False, None, None
+        return False, None, None, all_observed, extra_phone
 
     nome_clean = " ".join(w.capitalize() if not w.isupper() or len(w) > 2 else w.title() for w in nome_ref.split())
-    referente_display = f"{nome_clean} ({ruolo_ref})" if ruolo_ref and ruolo_ref.upper() != "NESSUNO" else nome_clean
+    ruolo_clean = ruolo_ref.title() if ruolo_ref.isupper() and ruolo_ref.upper() != "CEO" else ruolo_ref
+    referente_display = f"{nome_clean} ({ruolo_clean})" if ruolo_clean and ruolo_clean.upper() != "NESSUNO" else nome_clean
 
-    email_ref: Optional[str] = None
-    if (
-        email_from_ai
-        and "@" in email_from_ai
-        and is_valid_corporate_email(email_from_ai)
-        and not email_from_ai.lower().startswith(("info@", "contatti@", "segreteria@", "amministrazione@", "commerciale@", "vendite@"))
-    ):
-        if not corporate_domain or email_from_ai.lower().endswith("@" + corporate_domain) or email_from_ai.lower().endswith("." + corporate_domain):
-            email_ref = email_from_ai.lower().strip()
+    email_ref = resolve_best_referente_email(
+        full_name=nome_clean,
+        corporate_domain=corporate_domain,
+        observed_emails=all_observed,
+        ai_suggested_email=email_from_ai if email_from_ai.upper() != "NESSUNA" else None,
+    )
 
-    if not email_ref and corporate_domain:
-        built = build_direct_referente_email(nome_clean, corporate_domain)
-        if built:
-            email_ref = built
-
-    return False, referente_display, email_ref
+    return False, referente_display, email_ref, all_observed, extra_phone
 
 
 # ==============================================================================
@@ -975,7 +1483,6 @@ class HubSpotClient:
         clean_name: str,
         domains_to_check: List[str],
     ) -> Optional[Dict[str, Any]]:
-        # 1. Ricerca per website con wildcard *dominio*
         valid_domains = [d for d in dict.fromkeys(domains_to_check) if d and "." in d]
         if valid_domains:
             fg_domains = [
@@ -986,7 +1493,6 @@ class HubSpotClient:
             if res:
                 return self._pick_best_contact(res)
 
-        # 2. Ricerca esatta EQ su company e firstname (valorizzati col Nome Azienda in maiuscolo)
         candidates_eq = list(dict.fromkeys([
             raw_company_name.strip(),
             raw_company_name.strip().upper(),
@@ -1001,7 +1507,6 @@ class HubSpotClient:
             if res:
                 return self._pick_best_contact(res)
 
-        # 3. Ricerca CONTAINS_TOKEN sul nome azienda pulito (su company e firstname)
         sig_tokens = [
             t for t in re.split(r"[^A-Za-z0-9À-ÿ]+", clean_name.upper())
             if len(t) >= 3 and t not in {"SRL", "SPA", "SAS", "SNC", "SRLS", "GROUP", "ITALIA", "SOCIETA"}
@@ -1214,7 +1719,6 @@ def main() -> None:
     gemini = GeminiFlashPool()
     hubspot = HubSpotClient(hubspot_token)
 
-    # Riprendi sempre dalla prima riga con colonna H ('Stato HubSpot', indice 7) vuota
     start_row_num: Optional[int] = None
     for idx in range(1, total_data_rows):
         row = all_rows[idx]
@@ -1227,7 +1731,7 @@ def main() -> None:
         logger.info("Tutte le %d righe risultano già processate in colonna H.", total_data_rows - 1)
         return
 
-    logger.info("Avvio bonifica dalla riga %d su %d.", start_row_num, total_data_rows)
+    logger.info("Avvio bonifica v2 dalla riga %d su %d.", start_row_num, total_data_rows)
 
     enriched_api_count = 0
     fuori_target_count = 0
@@ -1268,14 +1772,17 @@ def main() -> None:
         enriched_api_count += 1
         logger.info("[Riga %d] Elaborazione: %s | %s | %s", row_num, nome_azienda or "(Senza nome)", raw_sito, citta)
 
-        # 2. Recupero Sito Ufficiale, Email Aziendale e Telefono Outbound a costo zero Gemini
+        # 2. Recupero Sito Ufficiale, Email Aziendale e Telefono Outbound (proteggendo domini già validi)
         clean_url, needs_serper_site, rescued_phone = sanitize_and_classify_url(raw_sito)
+        had_valid_corporate_url = bool(clean_url and not needs_serper_site)
         original_domain = extract_corporate_domain(clean_url) if clean_url else ""
         updated_sheet_url: Optional[str] = clean_url if (clean_url and clean_url != raw_sito) else None
         kg_phone: Optional[str] = rescued_phone
+        serper_emails: Set[str] = set()
 
         if needs_serper_site and nome_azienda:
-            discovered_url, serper_phone = serper.discover_official_site_and_phone(nome_azienda, citta)
+            discovered_url, serper_phone, s_emails = serper.discover_official_site_and_phone(nome_azienda, citta)
+            serper_emails.update(s_emails)
             if serper_phone and not kg_phone:
                 kg_phone = serper_phone
             if discovered_url:
@@ -1289,41 +1796,41 @@ def main() -> None:
             continue
 
         scrape_data = scrape_site_contacts_and_legal(clean_url) if clean_url else {
-            "final_url": None, "email_azienda": None, "phone": None, "page_title": None, "legal_excerpt": ""
+            "final_url": None, "email_azienda": None, "all_emails": set(),
+            "phone": None, "page_title": None, "legal_excerpt": "",
         }
 
-        # Fallback Serper se il dominio nel foglio era irraggiungibile/scaduto
-        if clean_url and not scrape_data.get("email_azienda") and not scrape_data.get("phone") and not scrape_data.get("page_title") and nome_azienda:
-            discovered_url, serper_phone = serper.discover_official_site_and_phone(nome_azienda, citta)
+        # Se il sito originale era irraggiungibile, cerca telefono/email via Serper MA non sovrascrivere il dominio valido in col B!
+        if clean_url and not scrape_data.get("email_azienda") and not scrape_data.get("phone") and nome_azienda:
+            discovered_url, serper_phone, s_emails = serper.discover_official_site_and_phone(nome_azienda, citta)
+            serper_emails.update(s_emails)
             if serper_phone and not kg_phone:
                 kg_phone = serper_phone
-            if discovered_url and discovered_url.rstrip("/") != clean_url.rstrip("/"):
+            if not had_valid_corporate_url and discovered_url and discovered_url.rstrip("/") != clean_url.rstrip("/"):
                 clean_url = discovered_url
                 updated_sheet_url = discovered_url
                 scrape_data = scrape_site_contacts_and_legal(clean_url)
 
         final_site = scrape_data.get("final_url") or clean_url
-        if final_site and final_site != raw_sito:
+        if not had_valid_corporate_url and final_site and final_site != raw_sito:
             updated_sheet_url = final_site
 
-        email_azienda = scrape_data.get("email_azienda")
-        phone_outbound = scrape_data.get("phone") or kg_phone
+        observed_emails: Set[str] = set(scrape_data.get("all_emails") or set()) | serper_emails
+        corporate_domain = extract_corporate_domain(final_site or "", scrape_data.get("email_azienda"))
 
         effective_company_name = nome_azienda
-        if not effective_company_name and final_site:
-            dom_tmp = extract_corporate_domain(final_site, email_azienda)
-            effective_company_name = dom_tmp.split(".")[0].upper() if dom_tmp else ""
+        if not effective_company_name and corporate_domain:
+            effective_company_name = corporate_domain.split(".")[0].upper()
 
-        corporate_domain = extract_corporate_domain(final_site or "", email_azienda)
-
-        # 3. Ricerca Referente Decision Maker (1 sola chiamata Gemini)
-        ai_fuori_target, referente, email_referente = find_decision_maker(
+        # 3. Ricerca Referente Decision Maker + Email Diretta (1 sola chiamata Gemini)
+        ai_fuori_target, referente, email_referente, all_observed_after, extra_phone = find_decision_maker_and_enrich(
             serper=serper,
             gemini=gemini,
             nome_azienda=effective_company_name,
             corporate_domain=corporate_domain,
             citta=citta,
             legal_excerpt=scrape_data.get("legal_excerpt") or "",
+            observed_emails=observed_emails,
         )
 
         if ai_fuori_target:
@@ -1331,6 +1838,17 @@ def main() -> None:
             write_row_result_raw(ws, row_num, updated_sheet_url, None, None, None, None, "FUORI TARGET", now_str)
             fuori_target_count += 1
             continue
+
+        # Se lo scraping non aveva trovato Email Azienda o Telefono ma le query Serper sul dominio sì, recuperali!
+        email_azienda = scrape_data.get("email_azienda")
+        if not email_azienda and corporate_domain:
+            dom_generic_pool = {
+                e for e in all_observed_after
+                if e.endswith("@" + corporate_domain.lower()) and e != (email_referente or "").lower()
+            }
+            email_azienda = rank_corporate_emails(dom_generic_pool, corporate_domain)
+
+        phone_outbound = scrape_data.get("phone") or kg_phone or extra_phone
 
         # 4. Aggiornamento HubSpot senza duplicati
         clean_comp = clean_company_name(effective_company_name)
