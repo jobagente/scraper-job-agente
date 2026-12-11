@@ -3,7 +3,7 @@ name: Bonifica Contatti NO MAIL HubSpot
 on:
   schedule:
     # Orario pomeridiano scarico: 13:17 UTC (14:17 ora solare italiana), mai sovrapposto al bot delle 11:17
-    - cron: '17 13 * * *'
+    - cron: '23 03 * * *'
   workflow_dispatch:
     inputs:
       max_enrich_per_run:
