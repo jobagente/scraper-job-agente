@@ -1,0 +1,38 @@
+name: Sync HubSpot Brevo
+
+on:
+  schedule:
+    # Ogni pomeriggio alle 16:17 UTC (17:17 ora solare italiana), dopo la bonifica CRM
+    - cron: '17 16 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-hubspot-brevo
+  cancel-in-progress: false
+
+jobs:
+  sync-brevo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installa dipendenze base
+        run: pip install requests urllib3
+
+      - name: Esegui sync_brevo.py
+        env:
+          HS_TOKEN: ${{ secrets.HUBSPOT_ACCESS_TOKEN }}
+          HUBSPOT_ACCESS_TOKEN: ${{ secrets.HUBSPOT_ACCESS_TOKEN }}
+          BREVO_KEY: ${{ secrets.BREVO_KEY }}
+          BREVO_API_KEY: ${{ secrets.BREVO_KEY }}
+          AUTO_CONFIRM: "1"
+          LIST_ID: "72"
+        run: python sync_brevo.py --yes 2>/dev/null || echo "s" | python sync_brevo.py
