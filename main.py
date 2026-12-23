@@ -82,25 +82,29 @@ HEADERS_BROWSER = {
 
 AGGREGATORI_DA_BLOCCARE = (
     'manstar', 'kompass', 'europages', 'informazione-aziende', 'ufficiocamerale',
-    'fatturatoitalia', 'signalhire', 'rocketreach', 'zoominfo', 'dnb.com',
-    'crunchbase', 'atoka.io', 'empresite', 'gowork.it', 'casagenti.it',
-    'xing.com', 'academia.edu', '.edu.it', '.gov.it', '.unibo.it', 'unipd.it',
-    'unisg.it', 'aulab.it', 'radiogold.it', 'foodcareer.it', 'lavoraconnoi.com',
+    'fatturatoitalia', 'fatturatoaziende.', 'aziende.it', 'registroaziende.',
+    'companyreports.', 'nauticexpo.', 'worldwildlife.', 'businesspost.',
+    'signalhire', 'rocketreach', 'zoominfo', 'dnb.com', 'crunchbase',
+    'atoka.io', 'empresite', 'gowork.it', 'casagenti.it', 'xing.com',
+    'academia.edu', '.edu.it', '.gov.it', '.unibo.it', 'unipd.it', 'unisg.it',
+    'aulab.it', 'radiogold.it', 'radiopico.it', 'foodcareer.it', 'lavoraconnoi.com',
     'gazzettadellavoro.com', 'globelife.com', '360forma.com', 'jimdoweb.com',
     'webnode.it', 'webnode.page', 'wixsite.com', 'altervista.org',
-    'tutto626.it', 'claude.com', 'job4italy.com', 'trendsrl.net',
-    'profili.it', 'gesacom.it', 'made-in-china.com', 'alibaba.com',
-    'agriaffaires.', 'machineryzone.', 'noleggiamoauto.it', 'senato.it',
-    'virgilio.it', 'leggo.it', 'mattinopadova.it', 'elledecor.com', 'github.com',
-    'infobel.com', 'openedition.org', 'legambiente.it', 'ny.gov', 'unito.it',
-    'agent321.', 'freshplaza.it', 'ricercaimprese.com', 'partitaiva24.it',
-    'italiaatavola.net', 'informazionesenzafiltro.it', 'eventipress.com',
-    'usarci', 'fnaarc', 'trustpilot.', 'greenhouse.io', 'amazon.', 'ebay.',
-    'lavoroannunci.', 'brindisireport.', 'today.it', 'cdcraee.it'
+    'tutto626.it', 'claude.com', 'job4italy.com', 'trendsrl.net', 'profili.it',
+    'gesacom.it', 'made-in-china.com', 'alibaba.com', 'agriaffaires.',
+    'machineryzone.', 'noleggiamoauto.it', 'senato.it', 'virgilio.it', 'leggo.it',
+    'mattinopadova.it', 'elledecor.com', 'github.com', 'infobel.com',
+    'openedition.org', 'legambiente.it', 'ny.gov', 'unito.it', 'agent321.',
+    'freshplaza.it', 'ricercaimprese.com', 'partitaiva24.it', 'italiaatavola.net',
+    'informazionesenzafiltro.it', 'eventipress.com', 'usarci', 'fnaarc',
+    'trustpilot.', 'greenhouse.io', 'amazon.', 'ebay.', 'unieuro', 'originalmarines',
+    'sidagroup.', 'salesvalley.', 'lavoroannunci.', 'brindisireport.', 'today.it',
+    'cdcraee.it', 'centrodimedicina.'
 )
 
 PATH_AGGREGATORI_DA_BLOCCARE = (
-    '/companies/', '/aziende/', '/directory/', '/profile/'
+    '/companies/', '/aziende/', '/directory/', '/profile/', '/rubriche/', '/rubrica/',
+    '/product-category/', '/newsletter.php'
 )
 
 PAROLE_CHIAVE_AGENTE = (
@@ -121,6 +125,16 @@ PROVIDER_EMAIL_PERSONALI = {
     'postecert.it', 'manstar.org', 'xing.com', 'jimdoweb.com', 'webnode.it',
     'webnode.page'
 }
+
+DOMINI_WEB_AGENCY_CREDITS = (
+    'webstudio', 'webagency', 'digitalagency', 'webdesign', 'studioweb',
+    'graficaweb', 'wordpress', 'wix.com', 'squarespace', 'shopify',
+    'cookiebot', 'iubenda', 'privacylab', 'aruba.it', 'register.it'
+)
+
+PREFISSI_SOTTODOMINI_TECNICI = (
+    r'^(?:(?:www\d*|it|careers|jobs|lavoro|b2b|shop|store|ecommerce|portal|app|s2|web)\.)+'
+)
 
 MAPPA_PROVINCE_REGIONI = {
     'AG': 'SICILIA', 'AL': 'PIEMONTE', 'AN': 'MARCHE', 'AO': "VALLE D'AOSTA",
@@ -195,27 +209,37 @@ def is_partita_iva_italiana(cifre):
     return ((10 - ((s_disp + s_pari) % 10)) % 10) == int(cifre[10])
 
 def normalizza_telefono_outbound(raw_tel):
+    """Pulisce il telefono scartando P.IVA, numeri verdi troncati '00...' e prefissi esteri template '020'/'060'."""
     if not raw_tel or raw_tel in ("--", "#ERROR!", "ERROR"):
         return "--"
     t = re.sub(
-        r'(?i)(tel\.?|telefono|phone|centralino|mob\.?|cell\.?|whatsapp)[:\s]*',
+        r'(?i)(tel\.?|telefono|phone|centralino|mob\.?|cell\.?|numero\s*verde|whatsapp)[:\s]*',
         '', str(raw_tel).strip()
     )
     t = t.split('/')[0].split('|')[0].strip()
+    if re.match(r'^\+(?!39)', t):
+        return "--"
     while re.match(r'^(\+39|0039)[\s\.\-]*', t):
         t = re.sub(r'^(\+39|0039)[\s\.\-]*', '', t).strip()
     solo_cifre = re.sub(r'\D', '', t)
     if solo_cifre.startswith('0039'):
         solo_cifre = solo_cifre[4:]
+    elif solo_cifre.startswith('39800') and len(solo_cifre) == 11:
+        solo_cifre = solo_cifre[2:]
     elif solo_cifre.startswith('390') and len(solo_cifre) >= 10:
         solo_cifre = solo_cifre[2:]
     elif solo_cifre.startswith('39') and len(solo_cifre) >= 11:
         solo_cifre = solo_cifre[2:]
+
+    if solo_cifre.startswith(('00', '020', '060')):
+        return "--"
     if len(solo_cifre) < 8 or len(solo_cifre) > 11:
+        return "--"
+    if solo_cifre.startswith(('02', '06')) and len(solo_cifre) > 10:
         return "--"
     if solo_cifre.startswith('3') and len(solo_cifre) != 10:
         return "--"
-    if solo_cifre.startswith('800') and len(solo_cifre) > 9:
+    if solo_cifre.startswith('800') and len(solo_cifre) != 9:
         return "--"
     if len(solo_cifre) == 11 and (not solo_cifre.startswith('0') or is_partita_iva_italiana(solo_cifre)):
         return "--"
@@ -225,7 +249,7 @@ def normalizza_telefono_outbound(raw_tel):
 
 def pulisci_testo_da_piva_e_fax(testo):
     return re.sub(
-        r'(?i)(?:fax|p\.?\s*iva|partita\s*iva|c\.?\s*f\.?|cod(?:ice)?\s*fisc(?:ale)?|r\.?e\.?a\.?)[:\s.]*[\+\d\s\-\.\(\)/]{8,18}',
+        r'(?i)(?:fax|p\.?\s*iva|partita\s*iva|c\.?\s*f\.?|cod(?:ice)?\s*fisc(?:ale)?|r\.?e\.?a\.?|cap(?:itale)?\s*soc(?:iale)?)[:\s.]*[\+€\d\s\-\.\,\(\)/]{8,20}',
         ' ', testo
     )
 
@@ -241,7 +265,7 @@ def estrai_telefoni_da_html(html_text, soup=None):
             if cand != "--":
                 return cand
     testo_pulito = pulisci_testo_da_piva_e_fax(soup.get_text(separator=' ', strip=True))
-    pattern_tel = r'(?:\+39|0039)?[\s\.\-]?(?:0\d{1,3}|3\d{2})[\s\.\-\/]?[\d\s\.\-]{5,10}'
+    pattern_tel = r'(?<!\d)(?:\+39|0039)?[\s\.\-]?(?:800|0[1-9]\d{0,2}|3\d{2})[\s\.\-\/]?[\d\s\.\-]{5,10}'
     for match in re.findall(pattern_tel, testo_pulito):
         cand = normalizza_telefono_outbound(match)
         if cand != "--":
@@ -404,7 +428,6 @@ def chiama_gemini_con_fallback(prompt, pausa_iniziale=3):
     raise RuntimeError(f"Impossibile completare la richiesta Gemini: {ultimo_errore}")
 
 def pulisci_nome_azienda(nome):
-    """Rimuove prefissi e tutte le forme societarie (incluse S.U.R.L., S.A.P.A., S.C.P.A., S.R.L.S.) per le query OSINT."""
     if not nome:
         return ""
     n = pulisci_campo_nome_azienda(nome)
@@ -430,25 +453,52 @@ def estrai_dominio(testo_url):
     t = testo_url.strip().lower()
     netloc = urlparse(t).netloc if "://" in t else t.split('/')[0]
     netloc = netloc.split(':')[0]
-    return re.sub(r'^(www\d*\.|it\.|careers\.|jobs\.|lavoro\.)', '', netloc)
+    return re.sub(PREFISSI_SOTTODOMINI_TECNICI, '', netloc)
 
 def pulisci_formato_email(e):
     if not e:
         return ""
     return re.sub(r'\s+', '', str(e).strip().lower())
 
-def dominio_aziendale_per_referente(dominio_sito, email_generica):
+def pulisci_dominio_email(dom):
+    if not dom:
+        return ""
+    return re.sub(PREFISSI_SOTTODOMINI_TECNICI, '', dom.strip().lower())
+
+def is_dominio_web_agency(dom):
+    if not dom:
+        return False
+    d_low = dom.strip().lower()
+    return any(wa in d_low for wa in DOMINI_WEB_AGENCY_CREDITS)
+
+def dominio_aziendale_per_referente(dominio_sito, email_generica, nome_azienda=""):
+    """Sceglie il dominio email aziendale evitando provider personali e domini di Web Agency nei credits."""
+    dom_base = pulisci_dominio_email(dominio_sito)
     em_clean = pulisci_formato_email(email_generica)
     if email_valida(em_clean):
-        dom_estratto = em_clean.split("@")[-1].strip().lower()
+        dom_estratto = pulisci_dominio_email(em_clean.split("@")[-1])
         escl_d = ('pec', 'cert', 'legalmail', 'jimdo', 'webnode', 'wixsite', 'altervista')
         if (
             dom_estratto
             and dom_estratto not in PROVIDER_EMAIL_PERSONALI
+            and not is_dominio_web_agency(dom_estratto)
             and not any(p in dom_estratto for p in escl_d)
         ):
-            return dom_estratto
-    return dominio_sito
+            if not dom_base or dom_estratto == dom_base:
+                return dom_estratto
+            rad_sito = dom_base.split('.')[0].replace('-', '')
+            rad_em = dom_estratto.split('.')[0].replace('-', '')
+            parole_az = [
+                w.lower() for w in re.split(r'\W+', pulisci_nome_azienda(nome_azienda))
+                if len(w) >= 3
+            ]
+            if (
+                rad_sito[:4] in rad_em
+                or rad_em[:4] in rad_sito
+                or any(w in rad_em for w in parole_az)
+            ):
+                return dom_estratto
+    return dom_base
 
 def email_valida(e):
     if not e:
@@ -460,6 +510,9 @@ def email_valida(e):
         return False
     if not re.match(r'^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$', e_low):
         return False
+    dom_e = e_low.split("@")[-1]
+    if is_dominio_web_agency(dom_e):
+        return False
     falsi_positivi = (
         'pec@', '@pec', '.pec.', 'legalmail', 'postacert', 'certificata', 'sicurezzapostale',
         'telecompost', '@cert.', 'pcert.it', 'arubapec', 'nome@', 'esempio@', 'example@',
@@ -469,13 +522,28 @@ def email_valida(e):
     )
     return not any(fp in e_low for fp in falsi_positivi)
 
+def seleziona_migliore_email_html(emails_trovate, dominio_sito):
+    """Dà priorità alle email sullo stesso dominio del sito aziendale rispetto a email esterne nel footer."""
+    escl_file = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.js', '.css', 'sentry.io')
+    valide = sorted(set(
+        e.lower() for e in emails_trovate
+        if not e.lower().endswith(escl_file) and email_valida(e)
+    ))
+    if not valide:
+        return "NESSUNA"
+    dom_base = pulisci_dominio_email(dominio_sito)
+    rad_sito = dom_base.split('.')[0].replace('-', '') if dom_base else ""
+    su_dominio = [e for e in valide if dom_base and dom_base in e.split('@')[-1]]
+    if su_dominio:
+        return su_dominio[0]
+    affini = [e for e in valide if rad_sito and len(rad_sito) >= 4 and rad_sito[:4] in e.split('@')[-1]]
+    if affini:
+        return affini[0]
+    return valide[0]
+
 def cerca_id_hubspot_contact(
     dominio, nome_azienda, email_generica=None, email_dm=None, telefono=None
 ):
-    """
-    Controllo anti-duplicato a 5 livelli su HubSpot (Dominio con wildcard, Ragione Sociale,
-    Email Referente, Email Aziendale e Ultime 8 cifre del Telefono).
-    """
     if not hubspot_token:
         return None
     url = "https://api.hubapi.com/crm/v3/objects/contacts/search"
@@ -502,8 +570,14 @@ def cerca_id_hubspot_contact(
                 "filters": [{"propertyName": "email", "operator": "EQ", "value": em_c}]
             })
 
-    if telefono and telefono not in ("--", "#ERROR!", "ERROR") and len(filter_groups) < 5:
-        ultime_cifre = re.sub(r'\D', '', str(telefono))[-8:]
+    tel_str = str(telefono or "")
+    if (
+        tel_str
+        and tel_str not in ("--", "#ERROR!", "ERROR")
+        and not tel_str.startswith(("+39 00", "+39 020", "+39 060"))
+        and len(filter_groups) < 5
+    ):
+        ultime_cifre = re.sub(r'\D', '', tel_str)[-8:]
         if len(ultime_cifre) >= 8:
             filter_groups.append({
                 "filters": [{"propertyName": "phone", "operator": "CONTAINS_TOKEN", "value": f"*{ultime_cifre}"}]
@@ -564,33 +638,36 @@ def arricchisci_contatto_hubspot_esistente(
         elif nome_dm.upper() not in ref_attuale.upper():
             aggiornamenti["referente"] = f"{ref_attuale} / {nuovo_ref}"
 
+    tel_attuale = (props_attuali.get("phone") or "").strip()
+    tel_att_invalido = tel_attuale.startswith(('+39 00', '+39 020', '+39 060', '+39 390'))
     if telefono and telefono != "--":
         tel_nuovo = telefono.strip()
-        tel_attuale = (props_attuali.get("phone") or "").strip()
         cifre_nuovo = re.sub(r'\D', '', tel_nuovo)
         cifre_att = re.sub(r'\D', '', tel_attuale)
         cifre_att_11 = cifre_att[2:] if cifre_att.startswith('39') and len(cifre_att) == 13 else cifre_att
-        tel_att_doppio39 = tel_attuale.startswith('+39 390')
         if (
             not tel_attuale
             or tel_attuale == "--"
             or sostituisci_tel_errato
-            or tel_att_doppio39
+            or tel_att_invalido
             or is_partita_iva_italiana(cifre_att_11)
         ):
             aggiornamenti["phone"] = tel_nuovo
         elif cifre_nuovo and cifre_nuovo[-8:] not in cifre_att:
             aggiornamenti["phone"] = f"{tel_attuale} / {tel_nuovo}"
+    elif sostituisci_tel_errato and tel_att_invalido:
+        aggiornamenti["phone"] = ""
 
     email_attuale = (props_attuali.get("email") or "").strip().lower()
     add_attuali_str = (props_attuali.get("hs_additional_emails") or "").strip().lower()
-    lista_add = [e.strip() for e in re.split(r'[;,]', add_attuali_str) if e.strip()]
+    lista_add = [e.strip() for e in re.split(r'[;,]', add_attuali_str) if e.strip() and not is_dominio_web_agency(e.split('@')[-1])]
 
     em_err_low = pulisci_formato_email(email_errata_da_sostituire)
     em_dm_low = pulisci_formato_email(email_dm)
-    if em_err_low and email_attuale == em_err_low and email_valida(em_dm_low):
-        email_attuale = em_dm_low
-        aggiornamenti["email"] = em_dm_low
+    if (em_err_low and email_attuale == em_err_low) or (email_attuale and is_dominio_web_agency(email_attuale.split('@')[-1])):
+        if email_valida(em_dm_low):
+            email_attuale = em_dm_low
+            aggiornamenti["email"] = em_dm_low
     if em_err_low and em_err_low in lista_add:
         lista_add = [e for e in lista_add if e != em_err_low]
 
@@ -719,7 +796,7 @@ def cerca_dati_aziendali_osint(nome_azienda, dominio=""):
                     if telefono and indirizzo:
                         break
             if not telefono:
-                pat_tel = r'(?:\+39|0039)?[\s\.\-]?(?:0\d{1,3}|3\d{2})[\s\.\-\/]?[\d\s\.\-]{5,10}'
+                pat_tel = r'(?<!\d)(?:\+39|0039)?[\s\.\-]?(?:800|0[1-9]\d{0,2}|3\d{2})[\s\.\-\/]?[\d\s\.\-]{5,10}'
                 for org in data.get('organic', [])[:5]:
                     snip = pulisci_testo_da_piva_e_fax(f"{org.get('title', '')} {org.get('snippet', '')}")
                     for cand_raw in re.findall(pat_tel, snip):
@@ -735,26 +812,27 @@ def cerca_dati_aziendali_osint(nome_azienda, dominio=""):
     return None, None
 
 def cerca_decision_maker_osint(nome_azienda, dominio, email_generica, url_sito=None):
-    """Cerca il Decision Maker su LinkedIn + Web/Dominio + Fallback pagine legali/privacy del sito."""
+    """Cerca il Decision Maker ITALIA su LinkedIn + Web/Dominio + Fallback pagine legali/privacy."""
     if not serper_api_key:
         return "SCONOSCIUTO", "NESSUNO", "NESSUNA"
     url = "https://google.serper.dev/search"
     azienda_pulita = pulisci_nome_azienda(nome_azienda)
     azienda_linkedin = pulisci_nome_per_linkedin(nome_azienda)
-    radice_raw = dominio.split('.')[0] if dominio else ""
+    dominio_pulito = pulisci_dominio_email(dominio)
+    radice_raw = dominio_pulito.split('.')[0] if dominio_pulito else ""
     radice_pulita = re.sub(r'(?i)(srl|spa|snc|sas|srls|surl|online|italia|group)$', '', radice_raw).replace('-', ' ').strip()
     if len(radice_pulita) < 3:
         radice_pulita = radice_raw.replace('-', ' ').strip()
     headers = {'X-API-KEY': serper_api_key, 'Content-Type': 'application/json'}
 
-    dominio_email = dominio_aziendale_per_referente(dominio, email_generica)
+    dominio_email = dominio_aziendale_per_referente(dominio_pulito, email_generica, nome_azienda)
 
     try:
         termini_az = []
         if azienda_linkedin and len(azienda_linkedin) >= 3:
             termini_az.append(f'"{azienda_linkedin}"')
-        if dominio:
-            termini_az.append(f'"{dominio}"')
+        if dominio_pulito:
+            termini_az.append(f'"{dominio_pulito}"')
         if radice_pulita and len(radice_pulita) >= 4 and radice_pulita.upper() != azienda_linkedin:
             termini_az.append(f'"{radice_pulita}"')
         if not termini_az:
@@ -764,10 +842,10 @@ def cerca_decision_maker_osint(nome_azienda, dominio, email_generica, url_sito=N
 
         q_linkedin_ruoli = (
             f'site:linkedin.com/in {blocco_identita} '
-            f'(Commerciale OR Vendite OR Sales OR Direttore OR HR OR CEO OR Titolare OR Amministratore OR Socio OR Owner OR Founder)'
+            f'(Commerciale OR Vendite OR "Sales Director" OR "Sales Manager" OR Direttore OR HR OR CEO OR Titolare OR Amministratore OR Socio OR Owner)'
         )
         q_web_dominio = (
-            f'("{dominio}" OR "{azienda_pulita}") '
+            f'("{dominio_pulito}" OR "{azienda_pulita}") '
             f'("Direttore Commerciale" OR "Responsabile Vendite" OR "Responsabile Commerciale" OR '
             f'"Amministratore Unico" OR "Amministratore Delegato" OR "Legale Rappresentante" OR '
             f'"Titolare" OR "CEO" OR "Presidente" OR "Fondatore")'
@@ -786,7 +864,7 @@ def cerca_decision_maker_osint(nome_azienda, dominio, email_generica, url_sito=N
                         risultati_uniti.append(item)
 
         if len(azienda_linkedin) <= 6 or len(risultati_uniti) < 3:
-            q_dom_li = f'site:linkedin.com/in ("{dominio}" OR "{radice_raw}")'
+            q_dom_li = f'site:linkedin.com/in ("{dominio_pulito}" OR "{radice_raw}")'
             res_d = requests.post(url, headers=headers, data=json.dumps({"q": q_dom_li, "gl": "it", "hl": "it"}), timeout=10)
             if res_d.status_code == 200:
                 for item in res_d.json().get('organic', [])[:5]:
@@ -801,23 +879,26 @@ def cerca_decision_maker_osint(nome_azienda, dominio, email_generica, url_sito=N
         ]
 
         if len(righe_testo) < 5:
-            estratti_legali = estrai_estratti_legali_sito(url_sito or dominio)
+            estratti_legali = estrai_estratti_legali_sito(url_sito or dominio_pulito)
             righe_testo.extend(estratti_legali)
 
         if not righe_testo:
             return "SCONOSCIUTO", "NESSUNO", "NESSUNA"
 
         testo_risultati = "\n".join(righe_testo)
-        prompt = f"""Sei un software CRM B2B per ricerca agenti di commercio. NON inserire disclaimer o intestazioni.
-Analizza questi risultati pubblici per l'azienda '{azienda_pulita}' (sito ufficiale: {dominio}, brand: {radice_pulita}). Dominio email: '{dominio_email}'.
-REGOLA ANTI-OMONIMI: Seleziona SOLO una persona realmente collegata a '{azienda_pulita}', al sito '{dominio}' o al brand '{radice_pulita}'. Ignora omonimi di altre aziende non correlate.
+        prompt = f"""Sei un software CRM B2B per ricerca agenti di commercio in ITALIA. NON inserire disclaimer o intestazioni.
+Analizza questi risultati pubblici per l'azienda '{azienda_pulita}' (sito ufficiale: {dominio_pulito}, brand: {radice_pulita}). Dominio email: '{dominio_email}'.
+REGOLA ANTI-OMONIMI: Seleziona SOLO una persona realmente collegata a '{azienda_pulita}', al sito '{dominio_pulito}' o al brand '{radice_pulita}'. Ignora omonimi di altre aziende non correlate.
 
-Individua UN referente reale seguendo questa priorita:
-1. Coordinamento Rete Vendita: Direttore Commerciale, Responsabile Vendite, Sales Director, Head of Sales, Responsabile Commerciale, Sales Manager, Export Manager.
+Individua UN referente reale per il MERCATO ITALIANO seguendo questa priorita:
+1. Coordinamento Rete Vendita Italia: Direttore Commerciale (Italia), Responsabile Vendite, Sales Director, Head of Sales, Responsabile Commerciale, National Sales Manager, Sales Manager.
 2. HR: HR Manager, Responsabile Risorse Umane, Talent Acquisition.
 3. Vertice / Proprieta: Amministratore Delegato, Amministratore Unico, Legale Rappresentante, CEO, Titolare, Presidente, Socio, Owner, Founder, Amministratore.
-ESCLUSIONI: NON selezionare Area Manager, Capo Area, District Manager o Zone Manager. Preferisci sempre il Direttore Commerciale al CEO.
-Costruisci email: nome.cognome@{dominio_email} (tutto attaccato minuscolo, SENZA SPAZI anche nei doppi nomi, es. gianalberto.rossi@{dominio_email}).
+ESCLUSIONI TASSATIVE:
+- NON selezionare Area Manager, Capo Area, District Manager, Zone Manager, impiegati generici o semplici collaboratori/collaboratrici.
+- NON selezionare Export Manager o Sales Manager dedicati esclusivamente a mercati ESTERI (es. UK, Ireland, USA, APAC, Latam, France, Germany, DACH, Export). Se c'e solo un Export Manager estero e un Titolare/CEO/HR, scegli il Titolare/CEO/HR!
+- Preferisci sempre il Direttore Commerciale Italia al CEO.
+Costruisci email col punto tra nome e cognome: nome.cognome@{dominio_email} (tutto attaccato minuscolo, SENZA SPAZI anche nei doppi nomi, es. gianalberto.rossi@{dominio_email}).
 Rispondi SU UNA SOLA RIGA senza intestazione: NOME COGNOME | RUOLO | EMAIL
 Se assente scrivi SOLO: SCONOSCIUTO | NESSUNO | NESSUNA
 
@@ -833,8 +914,11 @@ Risultati:
         email_dm = pulisci_formato_email(parti[2]) if len(parti) > 2 else "NESSUNA"
         if "@" in email_dm and dominio_email:
             local_part, dom_dm = email_dm.split("@", 1)
-            if dom_dm in PROVIDER_EMAIL_PERSONALI:
+            dom_dm_clean = pulisci_dominio_email(dom_dm)
+            if dom_dm_clean in PROVIDER_EMAIL_PERSONALI or is_dominio_web_agency(dom_dm_clean):
                 email_dm = f"{local_part}@{dominio_email}"
+            elif dom_dm_clean != dom_dm:
+                email_dm = f"{local_part}@{dom_dm_clean}"
         if "SCONOSCIUTO" in nome_dm.upper() or len(nome_dm) < 3 or " " not in nome_dm:
             return "SCONOSCIUTO", "NESSUNO", "NESSUNA"
         return nome_dm, ruolo_dm, email_dm
@@ -859,9 +943,9 @@ def bonifica_link_scartati(worksheet_master, dati):
         time.sleep(1.5)
 
 def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
-    print("Verifica ultimi 30 contatti in 'Nuovi Prospect' (Referenti + Riparazione '#ERROR!' Telefoni)...")
+    print("Verifica ultimi 60 contatti in 'Nuovi Prospect' (Bonifica '+39 00/020...', Web Agency, '@b2b.' e Referenti)...")
     tot_righe = len(dati_prospect)
-    for idx in range(max(1, tot_righe - 30), tot_righe):
+    for idx in range(max(1, tot_righe - 60), tot_righe):
         if not ha_capacita_gemini():
             break
         riga_p = dati_prospect[idx]
@@ -886,30 +970,53 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
         if any(agg in dominio_az for agg in AGGREGATORI_DA_BLOCCARE):
             continue
 
+        if email_az and is_dominio_web_agency(email_az.split("@")[-1]):
+            email_az = ""
+            worksheet_assistente.update(values=[[""]], range_name=f"F{num_riga_sheet}", value_input_option='RAW')
+
         email_ref_pulita = pulisci_formato_email(email_ref_att_raw)
         email_errata_precedente = None
 
         if "@" in email_ref_pulita and dominio_az and dominio_az not in PROVIDER_EMAIL_PERSONALI:
             loc_ref, dom_ref = email_ref_pulita.split("@", 1)
-            if dom_ref in PROVIDER_EMAIL_PERSONALI and "." in loc_ref:
+            dom_ref_clean = pulisci_dominio_email(dom_ref)
+            if (dom_ref in PROVIDER_EMAIL_PERSONALI or is_dominio_web_agency(dom_ref)) and "." in loc_ref:
                 nuova_em_az = f"{loc_ref}@{dominio_az}"
                 if email_valida(nuova_em_az):
                     email_errata_precedente = email_ref_pulita
                     email_ref_pulita = nuova_em_az
-                    worksheet_assistente.update(values=[[email_ref_pulita]], range_name=f"H{num_riga_sheet}", value_input_option='RAW')
+            elif dom_ref_clean != dom_ref and email_valida(f"{loc_ref}@{dom_ref_clean}"):
+                email_errata_precedente = email_ref_pulita
+                email_ref_pulita = f"{loc_ref}@{dom_ref_clean}"
+
+            if email_errata_precedente:
+                worksheet_assistente.update(values=[[email_ref_pulita]], range_name=f"H{num_riga_sheet}", value_input_option='RAW')
+                print(f"Email referente bonificata ({nome_az}): {email_errata_precedente} -> {email_ref_pulita}")
 
         cifre_att = re.sub(r'\D', '', telefono_att)
         if cifre_att.startswith('39') and len(cifre_att) == 13:
             cifre_att = cifre_att[2:]
         era_piva = is_partita_iva_italiana(cifre_att)
         era_doppio39 = telefono_att.startswith('+39 390')
+        era_troncato_o_finto = telefono_att.startswith(('+39 00', '+39 020', '+39 060'))
         era_formula_error = telefono_att.startswith('#ERROR') or telefono_att == 'ERROR'
 
         era_surl_bloccata = (referente_att == "N/D" and bool(re.search(r'(?i)s\.?u\.?r\.?l', nome_az)))
         manca_ref = (not referente_att or referente_att == "--" or era_surl_bloccata)
-        manca_tel = (not telefono_att or telefono_att == "--" or era_formula_error or era_piva or era_doppio39)
+        manca_tel = (
+            not telefono_att
+            or telefono_att == "--"
+            or era_formula_error
+            or era_piva
+            or era_doppio39
+            or era_troncato_o_finto
+        )
 
-        tel_corretto = normalizza_telefono_outbound(telefono_att) if not (era_piva or era_formula_error) else "--"
+        tel_corretto = (
+            normalizza_telefono_outbound(telefono_att)
+            if not (era_piva or era_formula_error or era_troncato_o_finto)
+            else "--"
+        )
 
         if email_errata_precedente:
             contact_id_em = cerca_id_hubspot_contact(
@@ -962,10 +1069,11 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
                 if tel_trovato:
                     worksheet_assistente.update(values=[[tel_trovato]], range_name=f"J{num_riga_sheet}", value_input_option='RAW')
                     print(f"   Telefono riparato/aggiornato per {nome_az}: {tel_trovato}")
-                elif era_piva or era_formula_error:
+                elif era_piva or era_formula_error or era_troncato_o_finto:
                     worksheet_assistente.update(values=[["--"]], range_name=f"J{num_riga_sheet}", value_input_option='RAW')
+                    print(f"   Rimosso numero errato/troncato per {nome_az}")
 
-            if nome_dm != "SCONOSCIUTO" or tel_trovato or aveva_prefisso_nome:
+            if nome_dm != "SCONOSCIUTO" or tel_trovato or era_troncato_o_finto or aveva_prefisso_nome:
                 contact_id = cerca_id_hubspot_contact(
                     dominio_az, nome_az, email_generica=email_az,
                     email_dm=(email_dm if email_valida(email_dm) else email_ref_pulita),
@@ -976,7 +1084,8 @@ def integra_referenti_e_telefoni_mancanti(worksheet_assistente, dati_prospect):
                         contact_id, url_sito=url_az, email_generica=email_az,
                         nome_dm=nome_dm, ruolo_dm=ruolo_dm,
                         email_dm=(email_dm if email_valida(email_dm) else None),
-                        telefono=tel_trovato, sostituisci_tel_errato=(era_piva or era_doppio39),
+                        telefono=tel_trovato,
+                        sostituisci_tel_errato=(era_piva or era_doppio39 or era_troncato_o_finto),
                         nome_azienda_pulito=nome_az
                     )
                     if stato_agg == "Già in HubSpot (Arricchito)" and stato_crm_att == "Già in HubSpot":
@@ -997,7 +1106,6 @@ def main():
     dati_prospect = worksheet_assistente.get_all_values()
     data_odierna = datetime.now().strftime('%d/%m/%Y')
 
-    # Espansione automatica oltre riga 1.000 su entrambi i fogli
     try:
         if worksheet_assistente.row_count - len(dati_prospect) < 250:
             worksheet_assistente.add_rows(1000)
@@ -1042,10 +1150,11 @@ def main():
             url_low = url_sito.lower()
 
             da_annuncio_attivo = col_a_info.startswith("[Annuncio Attivo]")
+            is_radio_locale = bool(re.search(r'(?:^|\.)radio[a-z0-9\-]+\.(?:it|com|net|eu)$', dominio))
 
-            if any(agg in dominio for agg in AGGREGATORI_DA_BLOCCARE) or any(p_agg in url_low for p_agg in PATH_AGGREGATORI_DA_BLOCCARE):
-                print(f"Salto riga {numero_riga} ({dominio}): portale/notizie escluso.")
-                worksheet_master.update(values=[[dominio, "Portale / Directory", "ESCLUSO", data_odierna]], range_name=f"B{numero_riga}:E{numero_riga}")
+            if is_radio_locale or any(agg in dominio for agg in AGGREGATORI_DA_BLOCCARE) or any(p_agg in url_low for p_agg in PATH_AGGREGATORI_DA_BLOCCARE):
+                print(f"Salto riga {numero_riga} ({dominio}): portale/notizie/media escluso.")
+                worksheet_master.update(values=[[dominio, "Portale / Media / Directory", "ESCLUSO", data_odierna]], range_name=f"B{numero_riga}:E{numero_riga}")
                 time.sleep(0.8)
                 continue
 
@@ -1088,9 +1197,7 @@ def main():
                     continue
 
                 emails_trovate = re.findall(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', html_pagina)
-                escl_file = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.js', '.css', 'sentry.io')
-                emails_pulite = list(set([e.lower() for e in emails_trovate if not e.lower().endswith(escl_file) and email_valida(e)]))
-                email_suggerita = emails_pulite[0] if emails_pulite else "NESSUNA"
+                email_suggerita = seleziona_migliore_email_html(emails_trovate, dominio)
 
                 nota_filone2 = ""
                 regola_homepage = "- Homepage, Chi siamo, Prodotti, News, Privacy/Cookie o Contatti senza ricerca aperta di agenti/venditori."
@@ -1099,7 +1206,7 @@ def main():
                         f"\nNOTA IMPORTANTE FILONE ANNUNCI ATTIVI: Questa azienda ha pubblicato un annuncio "
                         f"verificato di ricerca Agenti di Commercio sui portali lavoro/ATS: '{col_a_info}'. "
                         f"Anche se questa pagina e la Homepage del sito ufficiale e non ripete l'annuncio, classifica come AGENTE "
-                        f"PURCHE il sito appartenga davvero a un'azienda/PMI B2B reale operante in Italia e NON rientri nei settori esclusi sotto!\n"
+                        f"PURCHE il sito appartenga davvero a una PMI/azienda B2B reale operante in Italia e NON rientri nei settori o agenzie esclusi sotto!\n"
                     )
                     regola_homepage = "- (Ignora l'assenza dell'annuncio in Homepage perche gia verificato su portale ATS/lavoro esterno, ma escludi tassativamente se rientra nei settori/categorie vietate sotto)."
 
@@ -1110,19 +1217,19 @@ Estrai 7 campi separati da |:
 1. ESITO: Scrivi UNICAMENTE una di queste tre parole esatte: AGENTE oppure DIPENDENTE oppure ESCLUSO.
 Scrivi AGENTE se appartiene al sito ufficiale di un'azienda italiana/operante in Italia che cerca Agenti di Commercio, Rappresentanti, Venditori a P.IVA o Procacciatori (sul sito o tramite l'annuncio attivo segnalato sopra).
 Scrivi ESCLUSO se:
-- Non e il sito ufficiale dell'azienda mandante (portali annunci, directory, blog, studi legali/commercialisti, sindacati/associazioni come USARCI/FNAARC, universita/scuole).
+- Non e il sito ufficiale dell'azienda mandante (portali annunci, radio/tv/giornali con rubriche lavoro, directory, blog, studi legali/commercialisti, sindacati come USARCI/FNAARC, universita/scuole).
 {regola_homepage}
 - Parla di Agenti AI / Intelligenza Artificiale.
-- Produttori esteri senza sede in Italia o multinazionali quotate (cerchiamo solo PMI italiane).
+- Produttori esteri senza sede in Italia o multinazionali/societa quotate in Borsa o GDO (cerchiamo solo PMI e aziende B2B italiane).
 - Pagina Rete vendita/Distributori per clienti finali senza selezione agenti (salvo presenza di Annuncio Attivo segnalato sopra).
 - Vendita diretta a domicilio / network marketing.
 - Immobiliare, assicurazioni, finanziarie/mediazione creditizia, noleggio auto, recupero anni scolastici, tour operator.
 - Contratti Luce, Gas, Energia, Fotovoltaico residenziale, Telefonia, Concessionarie auto.
-- Agenzie per il lavoro/interinali, agenzie selezione agenti o software CRM per agenti.
+- Agenzie per il lavoro/interinali, societa di formazione/consulenza HR e recruiting (es. Sida Group, Salesvalley) o software CRM per agenti.
 2. NOME_AZIENDA: Scrivi SOLO il vero nome dell'azienda mandante SENZA il prefisso NOME_AZIENDA: (se ESCLUSO scrivi SCONOSCIUTO).
-3. EMAIL: Email reale azienda (suggerita: {email_suggerita}; NO PEC; se assente NESSUNA).
+3. EMAIL: Email reale dell'azienda sul dominio ufficiale (suggerita: {email_suggerita}; NO PEC, NO email della web agency del footer; se assente NESSUNA).
 4. SETTORE: Settore aziendale sintetico (o "--").
-5. TELEFONO: Telefono fisso/mobile aziendale (suggerito: {tel_da_html}; MAI Partita IVA o FAX; se assente "--").
+5. TELEFONO: Telefono fisso/mobile italiano dell'azienda (suggerito: {tel_da_html}; MAI Partita IVA, FAX o numeri esteri; se assente "--").
 6. CITTA: Citta sede con sigla provincia se non capoluogo, es. BUSTO ARSIZIO VA (o "--").
 7. REGIONE: Regione italiana (o "--").
 
@@ -1210,7 +1317,6 @@ Testo: {testo}"""
                         email_azienda_finale, referente_completo, email_referente_finale,
                         data_odierna, telefono_finale if telefono_finale else "--"
                     ]
-                    # Usa SEMPRE value_input_option='RAW' per evitare che Google Sheets interpreti '+39 ...' come formula '#ERROR!'
                     try:
                         worksheet_assistente.append_row(nuova_riga, value_input_option='RAW')
                     except Exception:
