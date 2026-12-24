@@ -1,0 +1,39 @@
+name: Daily Agenti B2B Sourcing
+
+on:
+  schedule:
+    - cron: '15 6 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  cloud-discovery-and-sync:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sourcing_agenti
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Stage 1 - Serper Multi-Sector OSINT + Gemini -> Google Sheets
+        env:
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
+          STAGING_SHEET_ID: ${{ secrets.STAGING_SHEET_ID }}
+        run: python stage1_cloud_discovery.py
+
+      - name: Stage 2 Cloud - Sync Profiles with Email / Phone / Public PDF CV -> Baserow
+        env:
+          GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
+          STAGING_SHEET_ID: ${{ secrets.STAGING_SHEET_ID }}
+          BASEROW_TOKEN: ${{ secrets.BASEROW_TOKEN }}
+          BASEROW_TABLE_ID: ${{ secrets.BASEROW_TABLE_ID }}
+          BASEROW_FONTE_CODE: "W"
+        run: python sync_baserow.py
