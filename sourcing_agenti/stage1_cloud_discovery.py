@@ -30,7 +30,7 @@ class GeminiKeyPool:
         if not self.keys:
             raise ValueError("Variabile GEMINI_API_KEY mancante o vuota.")
         self.idx = 0
-        self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     def generate_json(self, prompt: str, response_schema: dict) -> dict:
         last_err = None
@@ -105,21 +105,15 @@ TESTO DOCUMENTO: {extra_text[:6500]}
 """
 
 
-# 18 cluster rotativi multi-settore e multi-regione + ricerca diretta CV PDF pubblici
 ROTATING_QUERY_POOL = [
-    # Nord-Ovest
     'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco") ("plurimandatario" OR "monomandatario") ("Lombardia" OR "Milano" OR "Brescia" OR "Bergamo" OR "Varese" OR "Monza")',
     'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("Piemonte" OR "Torino" OR "Novara" OR "Cuneo" OR "Alessandria" OR "Liguria" OR "Genova")',
-    # Nord-Est
     'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco") ("Veneto" OR "Padova" OR "Verona" OR "Treviso" OR "Vicenza" OR "Venezia" OR "Friuli" OR "Trentino")',
     'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "monomandatario") ("Emilia Romagna" OR "Bologna" OR "Modena" OR "Parma" OR "Reggio Emilia" OR "Rimini")',
-    # Centro
     'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Toscana" OR "Firenze" OR "Prato" OR "Pisa" OR "Umbria" OR "Perugia" OR "Marche" OR "Ancona")',
     'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Lazio" OR "Roma" OR "Latina" OR "Frosinone" OR "Abruzzo" OR "Pescara")',
-    # Sud e Isole
     'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Campania" OR "Napoli" OR "Salerno" OR "Puglia" OR "Bari" OR "Lecce" OR "Calabria")',
     'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Sicilia" OR "Palermo" OR "Catania" OR "Sardegna" OR "Cagliari")',
-    # Verticali Merceologici Trasversali
     'site:it.linkedin.com/in ("agente plurimandatario" OR "agente monomandatario" OR "enasarco") ("edilizia" OR "materiale edile" OR "finiture" OR "ferramenta" OR "utensileria")',
     'site:it.linkedin.com/in ("agente plurimandatario" OR "agente monomandatario" OR "enasarco") ("termoidraulica" OR "idrotermosanitario" OR "materiale elettrico" OR "efficientamento energetico")',
     'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("horeca" OR "food" OR "beverage" OR "vini" OR "forniture alberghiere")',
@@ -127,7 +121,6 @@ ROTATING_QUERY_POOL = [
     'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("cosmetica" OR "estetica" OR "haircare" OR "farmaceutico" OR "medicale" OR "odontoiatria")',
     'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("arredamento" OR "illuminazione" OR "design" OR "abbigliamento" OR "ottica" OR "accessori")',
     'site:it.linkedin.com/in ("procacciatore d\'affari" OR "agenzia di rappresentanza") ("partita iva" OR "enasarco" OR "B2B") ("telecomunicazioni" OR "utilities" OR "energia" OR "IT" OR "sicurezza")',
-    # CV PDF Pubblici sul Web Aperto (contengono già email/telefono/CV per sync diretto su Baserow)
     'filetype:pdf ("curriculum vitae" OR "cv") ("agente di commercio" OR "enasarco") ("plurimandatario" OR "monomandatario") ("@gmail.com" OR "@libero.it" OR "+39" OR "cellulare") -bando -facsimile',
     'filetype:pdf ("curriculum" OR "cv") ("agente plurimandatario" OR "agente enasarco" OR "procacciatore") ("partita iva" OR "p.iva") -concorso -modulo -facsimile',
     'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("@gmail.com" OR "@libero.it" OR "@hotmail" OR "+39 3" OR "cell.")',
@@ -162,12 +155,12 @@ def get_staging_worksheet():
         ws = sh.worksheet(tab_name)
     except gspread.WorksheetNotFound:
         ws = sh.add_worksheet(title=tab_name, rows=500, cols=len(SHEET_HEADERS))
-        ws.update("A1", [SHEET_HEADERS], value_input_option="RAW")
+        ws.update(values=[SHEET_HEADERS], range_name="A1", value_input_option="RAW")
         return ws
 
     first_row = ws.row_values(1)
     if not first_row:
-        ws.update("A1", [SHEET_HEADERS], value_input_option="RAW")
+        ws.update(values=[SHEET_HEADERS], range_name="A1", value_input_option="RAW")
     return ws
 
 
@@ -178,7 +171,7 @@ def append_rows_raw(ws, new_rows: List[List[str]]):
     needed_rows = existing_count + len(new_rows) + 25
     if needed_rows > ws.row_count:
         ws.add_rows(needed_rows - ws.row_count)
-    ws.update(f"A{existing_count + 1}", new_rows, value_input_option="RAW")
+    ws.update(values=new_rows, range_name=f"A{existing_count + 1}", value_input_option="RAW")
 
 
 def sanitize_gemini_result(parsed: dict, raw_context: str, li_url: str) -> dict:
@@ -303,8 +296,8 @@ def run_discovery():
                 clean["provincia"],
                 clean["note"],
                 cv_source,
-                "",  # baserow_file_name
-                "",  # baserow_row_id
+                "",
+                "",
                 today_iso(),
                 to_upper_clean(parsed.get("discard_reason", "")) if status == "3_DISCARDED" else "",
             ]
