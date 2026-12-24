@@ -39,16 +39,29 @@ class GeminiKeyPool:
             self.idx += 1
             try:
                 client = genai.Client(api_key=key)
-                resp = client.models.generate_content(
-                    model=self.model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.1,
-                        response_mime_type="application/json",
-                        response_schema=response_schema,
-                        thinking_config=types.ThinkingConfig(thinking_budget=0),
-                    ),
+                cfg = types.GenerateContentConfig(
+                    temperature=0.1,
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
                 )
+                try:
+                    resp = client.models.generate_content(
+                        model=self.model,
+                        contents=prompt,
+                        config=cfg,
+                    )
+                except Exception as inner_err:
+                    if "400" in str(inner_err) or "INVALID_ARGUMENT" in str(inner_err):
+                        resp = client.models.generate_content(
+                            model=self.model,
+                            contents=prompt + "\nRispondi SOLO con JSON valido.",
+                            config=types.GenerateContentConfig(
+                                temperature=0.1,
+                                response_mime_type="application/json",
+                            ),
+                        )
+                    else:
+                        raise inner_err
                 return json.loads(resp.text)
             except Exception as e:
                 last_err = e
