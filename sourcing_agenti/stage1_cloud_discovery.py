@@ -31,41 +31,65 @@ class GeminiKeyPool:
             raise ValueError("Variabile GEMINI_API_KEY mancante o vuota.")
         self.idx = 0
         self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+        self.fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
+
+    def _call_model(self, client: genai.Client, model_name: str, prompt: str, response_schema: dict) -> dict:
+        cfg = types.GenerateContentConfig(
+            temperature=0.1,
+            response_mime_type="application/json",
+            response_schema=response_schema,
+        )
+        try:
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=cfg,
+            )
+        except Exception as inner_err:
+            err_str = str(inner_err)
+            if "400" in err_str or "INVALID_ARGUMENT" in err_str:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt + "\nRispondi SOLO con JSON valido.",
+                    config=types.GenerateContentConfig(
+                        temperature=0.1,
+                        response_mime_type="application/json",
+                    ),
+                )
+            else:
+                raise inner_err
+        return json.loads(resp.text)
 
     def generate_json(self, prompt: str, response_schema: dict) -> dict:
         last_err = None
-        for _ in range(len(self.keys) * 2):
+        max_attempts = max(len(self.keys) * 3, 6)
+        models_to_try = [self.model] + (
+            [self.fallback_model]
+            if self.fallback_model and self.fallback_model != self.model
+            else []
+        )
+
+        for attempt in range(max_attempts):
             key = self.keys[self.idx % len(self.keys)]
             self.idx += 1
-            try:
-                client = genai.Client(api_key=key)
-                cfg = types.GenerateContentConfig(
-                    temperature=0.1,
-                    response_mime_type="application/json",
-                    response_schema=response_schema,
-                )
+            client = genai.Client(api_key=key)
+
+            for model_name in models_to_try:
                 try:
-                    resp = client.models.generate_content(
-                        model=self.model,
-                        contents=prompt,
-                        config=cfg,
+                    return self._call_model(client, model_name, prompt, response_schema)
+                except Exception as e:
+                    last_err = e
+                    err_str = str(e)
+                    is_transient = any(
+                        code in err_str
+                        for code in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")
                     )
-                except Exception as inner_err:
-                    if "400" in str(inner_err) or "INVALID_ARGUMENT" in str(inner_err):
-                        resp = client.models.generate_content(
-                            model=self.model,
-                            contents=prompt + "\nRispondi SOLO con JSON valido.",
-                            config=types.GenerateContentConfig(
-                                temperature=0.1,
-                                response_mime_type="application/json",
-                            ),
-                        )
-                    else:
-                        raise inner_err
-                return json.loads(resp.text)
-            except Exception as e:
-                last_err = e
-                time.sleep(1.5)
+                    if not is_transient and model_name == self.model:
+                        break
+
+            sleep_s = min(2 ** min(attempt, 4), 20) + (attempt % 3) * 0.7
+            time.sleep(sleep_s)
+
         raise RuntimeError(f"Pool chiavi Gemini esaurito o in errore: {last_err}")
 
 
