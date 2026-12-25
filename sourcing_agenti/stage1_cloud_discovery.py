@@ -271,15 +271,14 @@ def run_discovery():
     rows_to_append = []
 
     day_of_year = int(time.strftime("%j"))
-    page_num = ((day_of_year // len(ROTATING_QUERY_POOL)) % 5) + 1
+    page_num = ((day_of_year // len(ROTATING_QUERY_POOL)) % 2) + 1
     queries_today = [
         ROTATING_QUERY_POOL[(day_of_year * 8 + offset) % len(ROTATING_QUERY_POOL)]
         for offset in range(8)
     ]
-    neg_filters = ' -"head of" -"project manager" -"private banker" -"recruiter" -"head hunter" -"dipendente" -"presidente"'
 
     for q in queries_today:
-        results = serper_search(q + neg_filters, num=10, page=page_num)
+        results = serper_search(q, num=20, page=page_num)
         for item in results:
             link = item.get("link", "").strip()
             title = item.get("title", "").strip()
