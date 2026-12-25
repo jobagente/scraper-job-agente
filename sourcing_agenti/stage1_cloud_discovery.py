@@ -214,7 +214,7 @@ def append_rows_raw(ws, new_rows: List[List[str]]):
 def sanitize_gemini_result(parsed: dict, raw_context: str, li_url: str) -> dict:
     pos = to_upper_clean(parsed.get("posizione", ""))
     if pos == "AGENZIA DI RAPPRESENTANZA":
-        pos = "AGENZIA DI RAPPRESENTANZA "
+        pos = "AGENZIA DI RAPPRESENTANZA"
     if pos not in BASEROW_POSIZIONI_TARGET:
         pos = "PLURIMANDATARIO"
 
@@ -273,12 +273,13 @@ def run_discovery():
     day_of_year = int(time.strftime("%j"))
     page_num = ((day_of_year // len(ROTATING_QUERY_POOL)) % 5) + 1
     queries_today = [
-        ROTATING_QUERY_POOL[(day_of_year * 4 + offset) % len(ROTATING_QUERY_POOL)]
-        for offset in range(4)
+        ROTATING_QUERY_POOL[(day_of_year * 8 + offset) % len(ROTATING_QUERY_POOL)]
+        for offset in range(8)
     ]
+    neg_filters = ' -"head of" -"project manager" -"private banker" -"recruiter" -"head hunter" -"dipendente" -"presidente"'
 
     for q in queries_today:
-        results = serper_search(q, num=10, page=page_num)
+        results = serper_search(q + neg_filters, num=10, page=page_num)
         for item in results:
             link = item.get("link", "").strip()
             title = item.get("title", "").strip()
