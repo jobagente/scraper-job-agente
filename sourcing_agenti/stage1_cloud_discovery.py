@@ -143,24 +143,19 @@ TESTO DOCUMENTO: {extra_text[:6500]}
 
 
 ROTATING_QUERY_POOL = [
-    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco") ("plurimandatario" OR "monomandatario") ("Lombardia" OR "Milano" OR "Brescia" OR "Bergamo" OR "Varese" OR "Monza")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("Piemonte" OR "Torino" OR "Novara" OR "Cuneo" OR "Alessandria" OR "Liguria" OR "Genova")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco") ("Veneto" OR "Padova" OR "Verona" OR "Treviso" OR "Vicenza" OR "Venezia" OR "Friuli" OR "Trentino")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "monomandatario") ("Emilia Romagna" OR "Bologna" OR "Modena" OR "Parma" OR "Reggio Emilia" OR "Rimini")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Toscana" OR "Firenze" OR "Prato" OR "Pisa" OR "Umbria" OR "Perugia" OR "Marche" OR "Ancona")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Lazio" OR "Roma" OR "Latina" OR "Frosinone" OR "Abruzzo" OR "Pescara")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Campania" OR "Napoli" OR "Salerno" OR "Puglia" OR "Bari" OR "Lecce" OR "Calabria")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Sicilia" OR "Palermo" OR "Catania" OR "Sardegna" OR "Cagliari")',
-    'site:it.linkedin.com/in ("agente plurimandatario" OR "agente monomandatario" OR "enasarco") ("edilizia" OR "materiale edile" OR "finiture" OR "ferramenta" OR "utensileria")',
-    'site:it.linkedin.com/in ("agente plurimandatario" OR "agente monomandatario" OR "enasarco") ("termoidraulica" OR "idrotermosanitario" OR "materiale elettrico" OR "efficientamento energetico")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("horeca" OR "food" OR "beverage" OR "vini" OR "forniture alberghiere")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("automazione industriale" OR "macchinari industriali" OR "forniture industriali" OR "packaging")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("cosmetica" OR "estetica" OR "haircare" OR "farmaceutico" OR "medicale" OR "odontoiatria")',
-    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("arredamento" OR "illuminazione" OR "design" OR "abbigliamento" OR "ottica" OR "accessori")',
-    'site:it.linkedin.com/in ("procacciatore d\'affari" OR "agenzia di rappresentanza") ("partita iva" OR "enasarco" OR "B2B") ("telecomunicazioni" OR "utilities" OR "energia" OR "IT" OR "sicurezza")',
+    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco") ("plurimandatario" OR "monomandatario") ("Lombardia" OR "Milano" OR "Brescia" OR "Bergamo" OR "Varese" OR "Monza") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("Piemonte" OR "Torino" OR "Novara" OR "Cuneo" OR "Alessandria" OR "Liguria" OR "Genova") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco") ("Veneto" OR "Padova" OR "Verona" OR "Treviso" OR "Vicenza" OR "Venezia" OR "Friuli" OR "Trentino") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "monomandatario") ("Emilia Romagna" OR "Bologna" OR "Modena" OR "Parma" OR "Reggio Emilia" OR "Rimini") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Toscana" OR "Firenze" OR "Prato" OR "Pisa" OR "Umbria" OR "Perugia" OR "Marche" OR "Ancona") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Lazio" OR "Roma" OR "Latina" OR "Frosinone" OR "Abruzzo" OR "Pescara") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Campania" OR "Napoli" OR "Salerno" OR "Puglia" OR "Bari" OR "Lecce" OR "Calabria") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("agente di commercio" OR "agente enasarco" OR "plurimandatario") ("Sicilia" OR "Palermo" OR "Catania" OR "Sardegna" OR "Cagliari") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("arredamento" OR "illuminazione" OR "design" OR "abbigliamento" OR "ottica" OR "accessori") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
+    'site:it.linkedin.com/in ("procacciatore d\'affari" OR "agenzia di rappresentanza") ("partita iva" OR "enasarco" OR "B2B") ("telecomunicazioni" OR "utilities" OR "energia" OR "IT" OR "sicurezza") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
     'filetype:pdf ("curriculum vitae" OR "cv") ("agente di commercio" OR "enasarco") ("plurimandatario" OR "monomandatario") ("@gmail.com" OR "@libero.it" OR "+39" OR "cellulare") -bando -facsimile',
     'filetype:pdf ("curriculum" OR "cv") ("agente plurimandatario" OR "agente enasarco" OR "procacciatore") ("partita iva" OR "p.iva") -concorso -modulo -facsimile',
-    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("@gmail.com" OR "@libero.it" OR "@hotmail" OR "+39 3" OR "cell.")',
+    'site:it.linkedin.com/in ("agente di commercio" OR "plurimandatario" OR "enasarco") ("@gmail.com" OR "@libero.it" OR "@hotmail" OR "+39 3" OR "cell.") -HR -recruiter -CEO -CFO -COO -"direttore generale" -"project manager" -biologo -geologo -psicologo -progettista -dipendente',
 ]
 
 
@@ -266,6 +261,7 @@ def run_discovery():
     seen_li = {normalize_linkedin_url(str(r.get("linkedin_url", ""))) for r in records if r.get("linkedin_url")}
     seen_emails = {normalize_email(str(r.get("email", ""))) for r in records if r.get("email")}
     seen_phones = {str(r.get("telefono", "")).strip() for r in records if r.get("telefono")}
+    seen_synced_names = {(str(r.get("cognome", "")).strip().upper(), str(r.get("nome", "")).strip().upper()) for r in records if str(r.get("status_pipeline", "")).strip() == "4_SYNCED_BASEROW"}
 
     gemini = GeminiKeyPool()
     rows_to_append = []

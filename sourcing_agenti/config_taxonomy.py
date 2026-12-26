@@ -11,7 +11,7 @@ BASEROW_POSIZIONI_TARGET = [
     "PLURIMANDATARIO",
     "MONOMANDATARIO",
     "PROCACCIATORE - CONSULENTE COMMERCIALE",
-    "AGENZIA DI RAPPRESENTANZA ",  # Spazio finale presente nella configurazione Baserow attuale
+    "AGENZIA DI RAPPRESENTANZA",  # Spazio finale presente nella configurazione Baserow attuale
 ]
 
 BASEROW_SETTORI = [
@@ -180,9 +180,21 @@ def normalize_email(raw_email: str) -> str:
     return email_low.upper()
 
 
+def _canonical_li(url: str) -> str:
+    u = normalize_linkedin_url(url or "").strip().lower()
+    u = u.split("?")[0].split("#")[0].rstrip("/")
+    for prefix in ("https://", "http://"):
+        if u.startswith(prefix):
+            u = u[len(prefix):]
+    for host in ("www.", "m.", "it."):
+        if u.startswith(host):
+            u = u[len(host):]
+    return u
+
 def compute_uid(linkedin_url: str, email: str, phone: str, cognome: str, nome: str) -> str:
+    li_norm = _canonical_li(linkedin_url)
     key = (
-        normalize_linkedin_url(linkedin_url)
+        li_norm
         or normalize_email(email)
         or phone
         or f"{to_upper_clean(cognome)}|{to_upper_clean(nome)}"

@@ -203,7 +203,7 @@ def sync_ready_rows():
 
         posizione = to_upper_clean(row_vals[col_idx["posizione"]])
         if posizione == "AGENZIA DI RAPPRESENTANZA":
-            posizione = "AGENZIA DI RAPPRESENTANZA "
+            posizione = "AGENZIA DI RAPPRESENTANZA"
 
         settori_list = [
             to_upper_clean(s)
@@ -334,12 +334,16 @@ def sync_ready_rows():
                 if not any(f["name"] == uploaded_file_obj["name"] for f in old_files):
                     payload["CV"] = old_files + [uploaded_file_obj]
 
+            if isinstance(payload.get("POSIZIONE"), str): payload["POSIZIONE"] = payload["POSIZIONE"].strip()
             resp = requests.patch(
                 f"{BASEROW_API_URL}/api/database/rows/table/{BASEROW_TABLE_ID}/{br_row_id}/?user_field_names=true",
                 headers=br_headers(),
                 json=payload,
                 timeout=30,
             )
+            if not resp.ok:
+                print("BASEROW 400:", resp.text)
+                print("PAYLOAD:", payload)
             resp.raise_for_status()
             action_label = "ENRICHED_EXISTING"
 

@@ -110,19 +110,44 @@ def process_single_pdf(pdf_path: Path, gemini: GeminiKeyPool):
 
     matched_row_num = None
     existing_row = None
-    for idx, r in enumerate(all_values[1:], start=2):
-        while len(r) < len(SHEET_HEADERS):
-            r.append("")
-        if (
-            (li_url and r[col["linkedin_url"]] == li_url)
-            or (clean["email"] and to_upper_clean(r[col["email"]]) == clean["email"])
-            or (to_upper_clean(r[col["cognome"]]) == clean["cognome"] and to_upper_clean(r[col["nome"]]) == clean["nome"])
-        ):
-            matched_row_num = idx
-            existing_row = r
-            break
+
+    if li_url:
+        for idx, r in enumerate(all_values[1:], start=2):
+            while len(r) < len(SHEET_HEADERS):
+                r.append("")
+            if r[col["linkedin_url"]].strip() == li_url:
+                matched_row_num = idx
+                existing_row = r
+                break
+
+    if not matched_row_num and clean["email"]:
+        for idx, r in enumerate(all_values[1:], start=2):
+            while len(r) < len(SHEET_HEADERS):
+                r.append("")
+            if to_upper_clean(r[col["email"]]) == clean["email"]:
+                matched_row_num = idx
+                existing_row = r
+                break
+
+    if not matched_row_num and clean["cognome"] and clean["nome"]:
+        for idx, r in enumerate(all_values[1:], start=2):
+            while len(r) < len(SHEET_HEADERS):
+                r.append("")
+            st = r[col["status_pipeline"]].strip()
+            if (
+                st not in ("4_SYNCED_BASEROW", "3_DISCARDED")
+                and to_upper_clean(r[col["cognome"]]) == clean["cognome"]
+                and to_upper_clean(r[col["nome"]]) == clean["nome"]
+            ):
+                matched_row_num = idx
+                existing_row = r
+                break
 
     if matched_row_num and existing_row:
+        same_url = bool(li_url and existing_row[col["linkedin_url"]].strip() == li_url)
+        keep_baserow_id = existing_row[col["baserow_row_id"]] if same_url else ""
+        keep_baserow_file = existing_row[col["baserow_file_name"]] if same_url else ""
+
         updated_row = [
             existing_row[col["uid_hash"]],
             "2_READY_FOR_BASEROW",
@@ -139,8 +164,8 @@ def process_single_pdf(pdf_path: Path, gemini: GeminiKeyPool):
             clean["provincia"] or to_upper_clean(existing_row[col["provincia"]]),
             clean["note"] or to_upper_clean(existing_row[col["note"]]),
             str(final_pdf_path),
-            existing_row[col["baserow_file_name"]],
-            existing_row[col["baserow_row_id"]],
+            keep_baserow_file,
+            keep_baserow_id,
             today_iso(),
             "",
         ]
