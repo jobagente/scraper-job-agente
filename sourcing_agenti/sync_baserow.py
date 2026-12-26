@@ -171,27 +171,77 @@ def find_existing_baserow_row(
     return None
 
 
-def _is_same_candidate(existing_row: dict, cognome: str, nome: str, email: str, phone: str, li_url: str) -> bool:
+def _extract_baserow_text(val) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, dict):
+        return to_upper_clean(str(val.get("value") or ""))
+    if isinstance(val, list):
+        parts = []
+        for item in val:
+            if isinstance(item, dict):
+                parts.append(str(item.get("value") or ""))
+            else:
+                parts.append(str(item or ""))
+        return to_upper_clean(" ".join(parts))
+    return to_upper_clean(str(val))
+
+
+def _sectors_match(ex_settore: str, in_settore: str) -> bool:
+    if not ex_settore or not in_settore:
+        return False
+    if ex_settore == in_settore or ex_settore in in_settore or in_settore in ex_settore:
+        return True
+    stop = {"DI", "DA", "E", "ED", "IN", "PER", "CON", "DEL", "DELLA", "DEI", "DELLE", "AL", "ALL", "O"}
+    ex_toks = {t for t in ex_settore.replace(",", " ").replace("/", " ").split() if len(t) >= 4 and t not in stop}
+    in_toks = {t for t in in_settore.replace(",", " ").replace("/", " ").split() if len(t) >= 4 and t not in stop}
+    return bool(ex_toks & in_toks)
+
+
+def _is_same_candidate(
+    existing_row: dict,
+    cognome: str,
+    nome: str,
+    email: str,
+    phone: str,
+    li_url: str,
+    settore: str = "",
+    citta: str = "",
+) -> bool:
     ex_note = str(existing_row.get("NOTE") or "")
     ex_li_field = str(existing_row.get("LINKEDIN") or existing_row.get("LINKEDIN_URL") or "")
     ex_slug = extract_linkedin_slug(ex_note) or extract_linkedin_slug(ex_li_field)
     in_slug = extract_linkedin_slug(li_url)
 
-    # Se entrambi hanno uno slug LinkedIn, deve coincidere esattamente
+    # 1. Identificatori forti
     if ex_slug and in_slug:
         return ex_slug == in_slug
 
-    # Match forte su email normalizzata
     ex_email = normalize_email(str(existing_row.get("EMAIL") or ""))
     if email and ex_email:
         return email == ex_email
 
-    # Match forte su telefono normalizzato
     ex_phone = normalize_italian_phone(str(existing_row.get("TELEFONO") or ""))
     if phone and ex_phone:
         return phone == ex_phone
 
-    # Senza slug coincidente, email o telefono verificati non si fa ENRICHED_EXISTING su omonimi
+    # 2. Fallback: COGNOME + NOME + CITTÀ + SETTORE (entrambi valorizzati su tutti e due i lati)
+    ex_cog = to_upper_clean(str(existing_row.get("COGNOME") or ""))
+    ex_nom = to_upper_clean(str(existing_row.get("NOME") or ""))
+    if cognome and nome and ex_cog == cognome and ex_nom == nome:
+        ex_citta = (
+            _extract_baserow_text(existing_row.get("CITTA"))
+            or _extract_baserow_text(existing_row.get("CITTÀ"))
+            or _extract_baserow_text(existing_row.get("PROVINCIA"))
+            or _extract_baserow_text(existing_row.get("LOCALITA"))
+        )
+        in_citta = to_upper_clean(citta)
+        ex_settore = _extract_baserow_text(existing_row.get("SETTORE"))
+        in_settore = to_upper_clean(settore)
+
+        if ex_citta and in_citta and ex_citta == in_citta and _sectors_match(ex_settore, in_settore):
+            return True
+
     return False
 
 
@@ -266,7 +316,9 @@ def sync_ready_rows():
             )
             if r.ok:
                 candidate = r.json()
-                if _is_same_candidate(candidate, cognome, nome, email, phone, li_url):
+                in_settore = row_vals[col_idx["settore"]].strip() if "settore" in col_idx else ""
+                in_citta = (row_vals[col_idx["citta"]].strip() if "citta" in col_idx else "") or provincia
+                if _is_same_candidate(candidate, cognome, nome, email, phone, li_url, settore=in_settore, citta=in_citta):
                     existing = candidate
                 else:
                     print(f"[GUARD_SKIP_ID] {cognome} {nome}: ignorato Baserow ID {br_row_id} per mismatch identita/slug.")
@@ -282,7 +334,9 @@ def sync_ready_rows():
                 regione=regione,
                 provincia=provincia,
             )
-            if candidate and _is_same_candidate(candidate, cognome, nome, email, phone, li_url):
+            in_settore = row_vals[col_idx["settore"]].strip() if "settore" in col_idx else ""
+            in_citta = (row_vals[col_idx["citta"]].strip() if "citta" in col_idx else "") or provincia
+            if candidate and _is_same_candidate(candidate, cognome, nome, email, phone, li_url, settore=in_settore, citta=in_citta):
                 existing = candidate
             elif candidate:
                 print(f"[GUARD_SKIP_MATCH] {cognome} {nome}: ignorato match Baserow ID {candidate.get('id')} per mismatch identita/slug.")
