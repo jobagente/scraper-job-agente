@@ -171,6 +171,30 @@ def find_existing_baserow_row(
     return None
 
 
+def _is_same_candidate(existing_row: dict, cognome: str, nome: str, email: str, phone: str, li_url: str) -> bool:
+    ex_note = str(existing_row.get("NOTE") or "")
+    ex_li_field = str(existing_row.get("LINKEDIN") or existing_row.get("LINKEDIN_URL") or "")
+    ex_slug = extract_linkedin_slug(ex_note) or extract_linkedin_slug(ex_li_field)
+    in_slug = extract_linkedin_slug(li_url)
+
+    # Se entrambi hanno uno slug LinkedIn, deve coincidere esattamente
+    if ex_slug and in_slug:
+        return ex_slug == in_slug
+
+    # Match forte su email normalizzata
+    ex_email = normalize_email(str(existing_row.get("EMAIL") or ""))
+    if email and ex_email:
+        return email == ex_email
+
+    # Match forte su telefono normalizzato
+    ex_phone = normalize_italian_phone(str(existing_row.get("TELEFONO") or ""))
+    if phone and ex_phone:
+        return phone == ex_phone
+
+    # Senza slug coincidente, email o telefono verificati non si fa ENRICHED_EXISTING su omonimi
+    return False
+
+
 def sync_ready_rows():
     if not BASEROW_TOKEN or not BASEROW_TABLE_ID:
         raise ValueError("BASEROW_TOKEN e BASEROW_TABLE_ID devono essere configurati.")
@@ -241,10 +265,15 @@ def sync_ready_rows():
                 timeout=20,
             )
             if r.ok:
-                existing = r.json()
+                candidate = r.json()
+                if _is_same_candidate(candidate, cognome, nome, email, phone, li_url):
+                    existing = candidate
+                else:
+                    print(f"[GUARD_SKIP_ID] {cognome} {nome}: ignorato Baserow ID {br_row_id} per mismatch identita/slug.")
+                    br_row_id = ""
 
         if not existing:
-            existing = find_existing_baserow_row(
+            candidate = find_existing_baserow_row(
                 email=email,
                 phone=phone,
                 li_url=li_url,
@@ -253,6 +282,10 @@ def sync_ready_rows():
                 regione=regione,
                 provincia=provincia,
             )
+            if candidate and _is_same_candidate(candidate, cognome, nome, email, phone, li_url):
+                existing = candidate
+            elif candidate:
+                print(f"[GUARD_SKIP_MATCH] {cognome} {nome}: ignorato match Baserow ID {candidate.get('id')} per mismatch identita/slug.")
 
         # ======================================================================
         # CASO A: CONTATTO ESISTENTE -> ARRICCHIMENTO + NORMALIZZAZIONE (ESCLUSE VECCHIE NOTE)
