@@ -238,7 +238,7 @@ def _is_same_candidate(
     if ex_slug and in_slug:
         return ex_slug == in_slug
 
-    ex_email = normalize_email(str(existing_row.get("EMAIL") or ""))
+    ex_email = normalize_email(str((existing_row.get("E-MAIL") or existing_row.get("EMAIL")) or ""))
     if email and ex_email:
         return email == ex_email
 
@@ -251,7 +251,8 @@ def _is_same_candidate(
     ex_nom = to_upper_clean(str(existing_row.get("NOME") or ""))
     if cognome and nome and ex_cog == cognome and ex_nom == nome:
         ex_citta = (
-            _extract_baserow_text(existing_row.get("CITTA"))
+            _extract_baserow_text(existing_row.get("CITTA'"))
+            or _extract_baserow_text(existing_row.get("CITTA"))
             or _extract_baserow_text(existing_row.get("CITTÀ"))
             or _extract_baserow_text(existing_row.get("PROVINCIA"))
             or _extract_baserow_text(existing_row.get("LOCALITA"))
@@ -337,7 +338,7 @@ def sync_ready_rows():
             )
             if r.ok:
                 candidate = r.json()
-                in_settore = row_vals[col_idx["settore"]].strip() if "settore" in col_idx else ""
+                in_settore = row_vals[col_idx["settori"]].strip() if "settori" in col_idx else (row_vals[col_idx["settore"]].strip() if "settore" in col_idx else "")
                 in_citta = (row_vals[col_idx["citta"]].strip() if "citta" in col_idx else "") or provincia
                 if _is_same_candidate(candidate, cognome, nome, email, phone, li_url, settore=in_settore, citta=in_citta):
                     existing = candidate
@@ -355,7 +356,7 @@ def sync_ready_rows():
                 regione=regione,
                 provincia=provincia,
             )
-            in_settore = row_vals[col_idx["settore"]].strip() if "settore" in col_idx else ""
+            in_settore = row_vals[col_idx["settori"]].strip() if "settori" in col_idx else (row_vals[col_idx["settore"]].strip() if "settore" in col_idx else "")
             in_citta = (row_vals[col_idx["citta"]].strip() if "citta" in col_idx else "") or provincia
             if candidate and _is_same_candidate(candidate, cognome, nome, email, phone, li_url, settore=in_settore, citta=in_citta):
                 existing = candidate

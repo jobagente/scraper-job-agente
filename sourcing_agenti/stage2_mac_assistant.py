@@ -1,6 +1,7 @@
 import argparse
 import os
 import random
+import re
 import shutil
 import time
 import webbrowser
@@ -84,7 +85,10 @@ def process_single_pdf(pdf_path: Path, gemini: GeminiKeyPool):
         print(f"[WARN] Testo non leggibile in {pdf_path.name} (PDF immagine privo di testo).")
         return
 
-    li_url = normalize_linkedin_url(raw_text)
+    text_for_url = re.sub(r"-\s*\n\s*", "-", raw_text)
+    li_url = normalize_linkedin_url(text_for_url)
+    if li_url and li_url.rstrip("/").endswith("-"):
+        li_url = ""
     prompt = build_classification_prompt(
         title=pdf_path.stem,
         snippet="PROFILO COMPLETO O CV PDF ACQUISITO LOCALMENTE",
@@ -115,6 +119,9 @@ def process_single_pdf(pdf_path: Path, gemini: GeminiKeyPool):
         for idx, r in enumerate(all_values[1:], start=2):
             while len(r) < len(SHEET_HEADERS):
                 r.append("")
+            row_cog = to_upper_clean(r[col["cognome"]])
+            if clean["cognome"] and row_cog and row_cog != clean["cognome"]:
+                continue
             if r[col["linkedin_url"]].strip() == li_url:
                 matched_row_num = idx
                 existing_row = r
@@ -144,9 +151,10 @@ def process_single_pdf(pdf_path: Path, gemini: GeminiKeyPool):
                 break
 
     if matched_row_num and existing_row:
-        same_url = bool(li_url and existing_row[col["linkedin_url"]].strip() == li_url)
+        same_cog = not clean["cognome"] or to_upper_clean(existing_row[col["cognome"]]) == clean["cognome"]
+        same_url = bool(li_url and existing_row[col["linkedin_url"]].strip() == li_url and same_cog)
         keep_baserow_id = existing_row[col["baserow_row_id"]] if same_url else ""
-        keep_baserow_file = existing_row[col["baserow_file_name"]] if same_url else ""
+        keep_baserow_file = ""
 
         updated_row = [
             existing_row[col["uid_hash"]],
@@ -169,7 +177,7 @@ def process_single_pdf(pdf_path: Path, gemini: GeminiKeyPool):
             today_iso(),
             "",
         ]
-        ws.update(f"A{matched_row_num}:S{matched_row_num}", [updated_row], value_input_option="RAW")
+        ws.update(range_name=f"A{matched_row_num}:S{matched_row_num}", values=[updated_row], value_input_option="RAW")
     else:
         uid = compute_uid(li_url, clean["email"], clean["telefono"], clean["cognome"], clean["nome"])
         new_row = [
