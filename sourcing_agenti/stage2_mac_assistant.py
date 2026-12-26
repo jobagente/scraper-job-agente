@@ -101,6 +101,27 @@ def process_single_pdf(pdf_path: Path, gemini: GeminiKeyPool):
     if not parsed.get("is_target_b2b_piva") or not clean["cognome"]:
         dest = DISCARDED_DIR / pdf_path.name
         shutil.move(str(pdf_path), str(dest))
+        try:
+            ws = get_staging_worksheet()
+            all_values = ws.get_all_values()
+            col = {name: all_values[0].index(name) for name in SHEET_HEADERS}
+            for idx, r in enumerate(all_values[1:], start=2):
+                while len(r) < len(SHEET_HEADERS):
+                    r.append("")
+                if r[col["status_pipeline"]].strip() in ("4_SYNCED_BASEROW", "3_DISCARDED"):
+                    continue
+                same_li = bool(li_url and r[col["linkedin_url"]].strip() == li_url)
+                same_name = bool(
+                    clean["cognome"] and clean["nome"]
+                    and to_upper_clean(r[col["cognome"]]) == clean["cognome"]
+                    and to_upper_clean(r[col["nome"]]) == clean["nome"]
+                )
+                if same_li or same_name:
+                    ws.update_cell(idx, col["status_pipeline"] + 1, "3_DISCARDED")
+                    print(f"[SHEET AGGIORNATO] Riga {idx} -> 3_DISCARDED")
+                    break
+        except Exception as e:
+            print(f"[WARN] Impossibile aggiornare stato 3_DISCARDED su Sheet: {e}")
         print(f"[FUORI TARGET] {pdf_path.name} ({parsed.get('discard_reason')}) -> spostato in discarded_pdf/")
         return
 
