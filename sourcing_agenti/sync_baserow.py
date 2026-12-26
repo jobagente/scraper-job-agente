@@ -43,8 +43,14 @@ def is_blank(val) -> bool:
 
 
 def extract_linkedin_slug(url_or_text: str) -> str:
-    m = re.search(r"linkedin\.com/in/([A-Za-z0-9\-_%]+)", url_or_text or "", re.IGNORECASE)
-    return m.group(1).rstrip("/").lower() if m else ""
+    cleaned = re.sub(r"-\s*\n\s*", "-", url_or_text or "")
+    m = re.search(r"linkedin\.com/in/([A-Za-z0-9\-_%]+)", cleaned, re.IGNORECASE)
+    if not m:
+        return ""
+    slug = m.group(1).rstrip("/").lower()
+    if slug.endswith("-"):
+        return ""
+    return slug
 
 
 def upload_cv_to_baserow(cv_source: str) -> Optional[dict]:
@@ -208,10 +214,25 @@ def _is_same_candidate(
     settore: str = "",
     citta: str = "",
 ) -> bool:
+    ex_cog = to_upper_clean(str(existing_row.get("COGNOME") or ""))
+    ex_nom = to_upper_clean(str(existing_row.get("NOME") or ""))
+
+    # 0. Blocco assoluto: cognomi entrambi valorizzati ma diversi -> mai stessa persona
+    if cognome and ex_cog and ex_cog != cognome:
+        return False
+
     ex_note = str(existing_row.get("NOTE") or "")
     ex_li_field = str(existing_row.get("LINKEDIN") or existing_row.get("LINKEDIN_URL") or "")
     ex_slug = extract_linkedin_slug(ex_note) or extract_linkedin_slug(ex_li_field)
     in_slug = extract_linkedin_slug(li_url)
+
+    # Scarta slug incompleti che coincidono col solo nome proprio (es. "marco", "massimo")
+    nom_low = (nome or "").strip().lower()
+    if nom_low:
+        if ex_slug == nom_low:
+            ex_slug = ""
+        if in_slug == nom_low:
+            in_slug = ""
 
     # 1. Identificatori forti
     if ex_slug and in_slug:
